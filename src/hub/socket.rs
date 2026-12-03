@@ -11,10 +11,11 @@ use std::time::{Duration, Instant};
 use tokio::io::{AsyncBufRead, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
 use tokio::net::unix::OwnedWriteHalf;
 use tokio::net::{UnixListener, UnixStream};
-use tokio::sync::{Semaphore, broadcast};
+use tokio::sync::broadcast;
 
 use super::Hub;
 use super::dispatch::{self, Authority};
+use super::lead_follow;
 use crate::host::Role;
 use crate::lanes::slots::{Place, Slots};
 use crate::log;
@@ -22,10 +23,11 @@ use crate::proto::{self, EventsParams, MAX_LINE, Response, code, method};
 use crate::store::EventRecord;
 use crate::sys::peer::check_peer;
 
-const MAX_CONNECTIONS: usize = 64;
+/// Shared by Unix control connections and in-process followers.
+pub(super) const MAX_CONNECTIONS: usize = 64;
 const IDLE: Duration = Duration::from_secs(60);
 /// A follower that does not take a line within this time is dropped.
-const WRITE_TIMEOUT: Duration = Duration::from_secs(10);
+pub(super) const WRITE_TIMEOUT: Duration = Duration::from_secs(10);
 const FOLLOW_PAGE: u32 = 256;
 
 /// `cataly slot`: one request held for the life of the connection (LANE req. 21, COORD req. 42-46).
@@ -166,6 +168,26 @@ impl fmt::Display for BindError {
     }
 }
 
+/// Unlinks only the socket this hub successfully bound, before releasing the instance lock.
+pub(super) struct SocketFile<'a>(pub(super) &'a Path);
+
+impl Drop for SocketFile<'_> {
+    fn drop(&mut self) {
+        unlink(self.0);
+    }
+}
+
+fn unlink(path: &Path) {
+    if let Err(error) = std::fs::remove_file(path)
+        && error.kind() != ErrorKind::NotFound
+    {
+        log::warn(
+            "control socket not removed",
+            &[("path", &path.display()), ("error", &error)],
+        );
+    }
+}
+
 /// Binds the socket. An existing socket file is removed only when connecting to it is refused.
 pub(crate) fn bind(path: &Path) -> Result<UnixListener, BindError> {
     if std::fs::symlink_metadata(path).is_ok() {
@@ -182,7 +204,10 @@ pub(crate) fn bind(path: &Path) -> Result<UnixListener, BindError> {
         }
     }
     let listener = UnixListener::bind(path).map_err(BindError::Io)?;
-    crate::sys::fs::set_owner_only(path).map_err(BindError::Fs)?;
+    if let Err(error) = crate::sys::fs::set_owner_only(path) {
+        unlink(path);
+        return Err(BindError::Fs(error));
+    }
     Ok(listener)
 }
 
@@ -191,7 +216,6 @@ pub(crate) async fn serve(
     hub: Arc<Hub>,
     listener: Arc<UnixListener>,
 ) -> Result<(), std::io::Error> {
-    let slots = Arc::new(Semaphore::new(MAX_CONNECTIONS));
     let own_uid = crate::sys::own_uid();
     let mut shutdown = hub.shutdown.clone();
     loop {
@@ -207,9 +231,9 @@ pub(crate) async fn serve(
                 continue;
             }
         };
-        let Ok(permit) = Arc::clone(&slots).try_acquire_owned() else {
+        let Ok(permit) = Arc::clone(&hub.connections).try_acquire_owned() else {
             let mut stream = stream;
-            let line = Response::err(0, code::BUSY, "too many connections").to_line();
+            let line = busy(0).to_line();
             let _ = tokio::time::timeout(Duration::from_secs(1), stream.write_all(line.as_bytes()))
                 .await;
             continue;
@@ -223,6 +247,10 @@ pub(crate) async fn serve(
     }
 }
 
+pub(super) fn busy(id: u64) -> Response {
+    Response::err(id, code::BUSY, "too many connections")
+}
+
 pub(super) use crate::proto::Line;
 
 /// Reads one line of at most `MAX_LINE` bytes.
@@ -231,11 +259,20 @@ pub(super) async fn read_line<R: AsyncBufRead + Unpin>(reader: &mut R) -> Line {
 }
 
 async fn send<W: AsyncWrite + Unpin>(writer: &mut W, response: &Response) -> bool {
-    let line = response.to_line();
+    send_line(writer, &response.to_line()).await
+}
+
+async fn send_line<W: AsyncWrite + Unpin>(writer: &mut W, line: &str) -> bool {
     matches!(
         tokio::time::timeout(WRITE_TIMEOUT, writer.write_all(line.as_bytes())).await,
         Ok(Ok(()))
     )
+}
+
+impl lead_follow::Output for OwnedWriteHalf {
+    async fn write_line(&mut self, line: String) -> bool {
+        send_line(self, &line).await
+    }
 }
 
 /// Where a control connection's process stands (DESIGN 8): inside a session the hub runs, by its
@@ -329,6 +366,23 @@ async fn connection(hub: &Arc<Hub>, stream: UnixStream, pid: Option<i32>) {
         let caller = placement.as_ref().map_or(Authority::Unplaced, |p| {
             p.authority(request.launch.is_some())
         });
+        if request.method == method::LEAD_EVENTS_FOLLOW {
+            let closed = async {
+                let _ = tokio::io::AsyncReadExt::read(&mut reader, &mut [0; 1]).await;
+            };
+            lead_follow::serve(
+                hub,
+                lead_follow::Request {
+                    id: request.id,
+                    params: &request.params,
+                    caller: &caller,
+                },
+                closed,
+                &mut writer,
+            )
+            .await;
+            return;
+        }
         let started = Instant::now();
         let stops = request.method == method::HUB_STOP;
         let task_hub = Arc::clone(hub);

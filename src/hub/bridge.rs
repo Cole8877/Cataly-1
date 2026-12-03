@@ -459,7 +459,8 @@ pub(crate) async fn serve<R, W>(
         let method = request.method.clone();
         match method.as_str() {
             "bridge.reply" if port.is_none() => hub.links.answer(&handle, &key, &request.params),
-            "bridge.ping" | "bridge.reply" => {}
+            // A draft is unnumbered and never answered; only a terminal session shows it.
+            "bridge.ping" | "bridge.reply" | "bridge.draft" => {}
             "bridge.event" => {
                 if let Some(current) = request.params.get("session").and_then(Value::as_str) {
                     current.clone_into(&mut session);
@@ -618,8 +619,9 @@ async fn refuse<W: AsyncWrite + Unpin>(
 }
 
 /// The terminal runtime's part of a bridge line (DESIGN 4.3): every line keeps the link alive,
-/// events move the session (switches wait for the role decision), replies answer its commands, and a form is offered for
-/// mirroring; returns the form's answer.
+/// events move the session (switches wait for the role decision), replies answer its commands, a
+/// draft previews the message being written, and a form is offered for mirroring; returns the
+/// form's answer.
 fn terminal(
     port: Option<&Arc<crate::host::tern::Port>>,
     request: &crate::proto::Incoming,
@@ -629,6 +631,7 @@ fn terminal(
     match request.method.as_str() {
         "bridge.event" => port.event(&request.params),
         "bridge.reply" => port.reply(&request.params),
+        "bridge.draft" => port.draft(&request.params),
         "bridge.form" => return Some(port.form(&request.params)),
         _ => {}
     }

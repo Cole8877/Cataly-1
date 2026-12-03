@@ -9,7 +9,7 @@ use tokio::sync::{broadcast, watch};
 use super::headless::{self, Headless};
 use super::tern::{self, Tern};
 use super::{
-    Control, DeliverOutcome, Delivery, EventPage, Goal, Runtime, SessionEvent, Snapshot,
+    Control, DeliverOutcome, Delivery, EventPage, EventView, Goal, Runtime, SessionEvent, Snapshot,
     StartError, StartSpec, Started, StopRecord,
 };
 
@@ -78,6 +78,14 @@ impl Control for Hosting {
 
     fn events_after(&self, after: u64, limit: usize) -> EventPage {
         each!(self, s => s.events_after(after, limit))
+    }
+
+    fn event_view(&self, after: u64) -> EventView {
+        each!(self, s => s.event_view(after))
+    }
+
+    fn drafts(&self) -> watch::Receiver<()> {
+        each!(self, s => s.drafts())
     }
 
     fn alive(&self) -> bool {

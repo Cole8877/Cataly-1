@@ -93,6 +93,29 @@ function continuing(reason: unknown): boolean {
 	return reason === "new" || reason === "fork" || reason === "session_branch";
 }
 
+interface VisibleText { text: string; truncated: boolean }
+
+/** Project public text only, without joining an unbounded message before applying the wire cap. */
+function visibleText(content: unknown): VisibleText {
+	let text = "", truncated = false, blocks = 0;
+	const append = (part: string) => {
+		const room = TEXT_CUT - text.length;
+		text += part.slice(0, room);
+		truncated = part.length > room;
+	};
+	if (typeof content === "string") append(content);
+	else if (Array.isArray(content)) {
+		for (const b of content) {
+			if (b?.type !== "text" || typeof b.text !== "string") continue;
+			if (blocks++ > 0) append("\n");
+			if (!truncated) append(b.text);
+			if (truncated) break;
+		}
+	}
+	if (truncated && /[\uD800-\uDBFF]$/.test(text)) text = text.slice(0, -1);
+	return { text, truncated };
+}
+
 /** Drops run timing, job bookkeeping and file locations from result details (EVR req. 13). */
 function stable(value: unknown): unknown {
 	if (Array.isArray(value)) return value.map(stable);
@@ -153,6 +176,9 @@ export class Bridge {
 	calls = new Map<string, Call>(); pin: string | undefined;
 	// Terminal sessions (DESIGN 4.3): change mark, commands applying, order, delivery outcomes, open forms.
 	tern = false;
+	private draftTimer?: NodeJS.Timeout;
+	private draftNext = 0;
+	private draftPending?: VisibleText;
 	changing = 0; applying = 0;
 	chain = Promise.resolve();
 	delivered = new Map<string, { key: string; out: Json }>();
@@ -184,6 +210,7 @@ export class Bridge {
 			this.ctx = ctx;
 			this.changing = 0;
 			if (switched) {
+				this.clearDraft();
 				this.calls.clear(); this.fallbackTo = ""; this.lastAnswer = false;
 				this.session = id; this.sessionFile = file;
 				owners.set(String(ctx.agent?.id), id);
@@ -292,6 +319,7 @@ export class Bridge {
 		if (typeof answer.tern === "boolean") this.tern = answer.tern;
 		if (Array.isArray(answer.tools) || this.role === "none") this.set_tools(answer);
 		if (this.role === "none") {
+			this.clearDraft();
 			this.switchTo = undefined;
 			[this.key, this.guidance, this.pin, this.shell, this.tern] = [undefined, "", undefined, false, false];
 			owners.delete(String(this.ctx?.agent?.id));
@@ -325,6 +353,7 @@ export class Bridge {
 	}
 
 	closed(): void {
+		this.clearDraft();
 		this.wire = undefined;
 		for (const resolve of this.pending.values()) resolve(undefined);
 		this.pending.clear();
@@ -451,6 +480,17 @@ export class Bridge {
 		pi.on("session_branch", (e, ctx) => this.transition("session_branch", e.reason, ctx));
 		pi.on("session_tree", (_e, ctx) => this.transition("session_tree", undefined, ctx));
 		pi.on("turn_start", async (_e, ctx) => void (this.capabilities(), await this.barrier(ctx), this.main(ctx) && this.event("turn_start")));
+		if (this.tern && !this.parent) {
+			pi.on("message_start", (e, ctx) => {
+				if (e.message.role !== "assistant" || !this.canPreview(ctx)) return;
+				this.clearDraft();
+				this.send("bridge.draft", { session: this.session, text: "" });
+			});
+			pi.on("message_update", (e, ctx) => {
+				if (e.message.role !== "assistant" || e.assistantMessageEvent.type !== "text_delta" || !this.canPreview(ctx)) return;
+				this.preview(visibleText(e.message.content));
+			});
+		}
 		pi.on("message_end", (e, ctx) => this.message(e, ctx));
 		pi.on("tool_execution_start", (e, ctx) => this.toolStart(e, ctx));
 		pi.on("tool_execution_end", (e, ctx) => this.toolEnd(e, ctx));
@@ -465,7 +505,11 @@ export class Bridge {
 			...["tool_approval_requested", "tool_approval_resolved", "plan_review_requested", "plan_review_resolved"].map((k): [string, (e: Json) => Json] => [k, dialog]),
 		];
 		const on = pi.on as unknown as (event: string, handler: (e: Json, ctx: Ctx) => unknown) => void;
-		for (const [kind, fields] of forwards) on(kind, (e, ctx) => this.main(ctx) && this.event(kind, fields(e)));
+		for (const [kind, fields] of forwards) on(kind, (e, ctx) => {
+			if (!this.main(ctx)) return;
+			if (kind === "agent_end" || kind === "session_clear") this.clearDraft();
+			this.event(kind, fields(e));
+		});
 	}
 
 	main(ctx: Ctx): boolean {
@@ -474,6 +518,7 @@ export class Bridge {
 
 	async transition(kind: string, reason: string | undefined, ctx: Ctx): Promise<void> {
 		if (!this.main(ctx)) return;
+		this.clearDraft();
 		await this.consider(ctx, { reason: kind });
 		if (!this.main(ctx)) return;
 		this.changing = 0;
@@ -616,6 +661,36 @@ export class Bridge {
 		return prompt.every(b => typeof b === "string") ? { systemPrompt: [...prompt, this.guidance] } : undefined;
 	}
 
+	private canPreview(ctx: Ctx): boolean {
+		return this.tern && this.role === "lead" && this.main(ctx) && !!this.wire
+			&& !this.connecting && !this.shutting && !this.switchTo && ctx.sessionManager.getSessionId() === this.session;
+	}
+
+	private clearDraft(): void {
+		clearTimeout(this.draftTimer);
+		this.draftTimer = undefined;
+		this.draftPending = undefined;
+		this.draftNext = 0;
+	}
+
+	/** Send the first fragment immediately, then at most one latest snapshot per 50 ms. */
+	private preview(visible: VisibleText): void {
+		if (!visible.text) return;
+		this.draftPending = visible;
+		if (this.draftTimer !== undefined) return;
+		const flush = () => {
+			const latest = this.draftPending;
+			this.draftTimer = undefined;
+			this.draftPending = undefined;
+			if (!latest || !this.canPreview(this.ctx)) return;
+			this.draftNext = performance.now() + 50;
+			this.send("bridge.draft", { session: this.session, ...latest });
+		};
+		const wait = this.draftNext - performance.now();
+		if (wait > 0) this.draftTimer = setTimeout(flush, wait);
+		else flush();
+	}
+
 	/** Messages, with the delivery ID of a delivered custom message as its receipt (EXT req. 27). */
 	message(e: MessageEndEvent, ctx: Ctx): void {
 		if (!this.main(ctx)) return;
@@ -623,11 +698,8 @@ export class Bridge {
 		const m = (ev.message ?? ev) as Json;
 		const role = String(m.role ?? "");
 		if (role !== "user" && role !== "assistant" && !(role === "custom" && m.display)) return;
-		const content = m.content;
-		const blocks = Array.isArray(content) ? (content as Json[]) : [];
-		const all = typeof content === "string" ? content
-			: blocks.flatMap(b => (b?.type === "text" && typeof b.text === "string" ? [b.text] : [])).join("\n");
-		const visible = { text: all.slice(0, TEXT_CUT), truncated: all.length > TEXT_CUT };
+		if (role === "assistant") this.clearDraft();
+		const visible = visibleText(m.content);
 		const stop = m.stopReason as string | undefined;
 		if (role === "assistant") this.lastAnswer = visible.text.trim() !== "" && stop === "stop";
 		const delivery = (m.details as Json | undefined)?.delivery;
@@ -703,6 +775,7 @@ export class Bridge {
 
 	async shutdown(ctx: Ctx): Promise<void> {
 		if (ctx?.agent?.kind === "sub" && !this.parent) return; // a subagent's own bridge closes for it
+		this.clearDraft();
 		if (!this.parent) this.event("session_shutdown");
 		this.shutting = true;
 		if (this.wire) await Bun.sleep(SHUTDOWN_MS / 10);

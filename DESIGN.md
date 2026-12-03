@@ -152,7 +152,7 @@ command name for all six commands; `get_state` fields including `model`, `sessio
 | rpc `set_ask_dialog` | Opt in to structured `ask` dialogs | live |
 | rpc `set_host_tools` | Probe only (host-tool support) | live |
 | rpc `get_session_lease` | Re-check before a resume | live |
-| rpc `set_event_filter` | Drop `message_update` deltas the hub never reads | docs |
+| rpc `set_event_filter` (`events: null`, `messageUpdates: "delta"`) | Stream public assistant text without repeating full messages; `message_end` remains authoritative | live (OMP 19.4.1) |
 | Events `agent_start`, `agent_end` (`yielded`, `isTerminal`, `awaitingAsyncWork`), `turn_start`, `turn_end`, `message_end`, `tool_execution_start/end`, `queue_update`, `retry_fallback_applied`, `retry_fallback_succeeded`, `model_changed`, `notice`, `extension_error`, `rpc_frame_error` | Status, oversight, model watch | docs |
 | `extension_ui_request` methods `select`, `confirm`, `input` (`secret` hint), `editor`, `ask`, `form`, `cancel`; `extension_ui_response` with `value`, `confirmed`, `cancelled`, `answers`, `data` | Dialogs, approvals, forms, spend guard | docs |
 | End of stdin = drain, dispose, exit 0 | Close (HOST-20) | live |

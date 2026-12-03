@@ -6,6 +6,8 @@
 
 pub(crate) mod bridge;
 pub(crate) mod dispatch;
+pub(crate) mod embedded;
+mod lead_follow;
 mod onboarding;
 pub(crate) mod owner;
 pub(crate) mod shell_rule;
@@ -24,7 +26,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::signal::unix::{SignalKind, signal};
-use tokio::sync::{mpsc, watch};
+use tokio::sync::{Semaphore, mpsc, watch};
 
 use crate::cli::exit;
 use crate::config::session::RuntimeKind;
@@ -67,6 +69,7 @@ pub(crate) struct Hub {
     control_latency: Latency,
     dedupe: Dedupe,
     shutdown: watch::Receiver<bool>,
+    connections: Arc<Semaphore>,
     supervisor: Supervisor,
     lead: Arc<Lead<Hosted>>,
     lanes: Arc<crate::lanes::Lanes<Hosted>>,
@@ -288,6 +291,10 @@ fn refuse(message: &str) {
 
 /// `cataly hub`: runs until a signal or a fatal condition; returns the process exit status.
 pub(crate) fn run(paths: &Paths) -> ExitCode {
+    run_inner(paths, None)
+}
+
+fn run_inner(paths: &Paths, gateway: Option<embedded::Gateway>) -> ExitCode {
     if let Err(e) = ensure_private_dir(&paths.state_dir) {
         refuse(&format!("cataly hub: {e}"));
         return ExitCode::from(exit::FAILED);
@@ -383,7 +390,7 @@ pub(crate) fn run(paths: &Paths) -> ExitCode {
             return ExitCode::from(exit::FAILED);
         }
     };
-    let code = runtime.block_on(serve(&paths, config, store));
+    let code = runtime.block_on(serve(&paths, config, store, gateway));
     runtime.shutdown_timeout(Duration::from_secs(1));
     if code == RESTART {
         return restart();
@@ -415,7 +422,7 @@ fn open(paths: &Paths) -> Result<(Signals, Arc<tokio::net::UnixListener>), u8> {
         exit::FAILED
     })?;
     match socket::bind(&paths.socket) {
-        Ok(l) => Ok((signals, Arc::new(l))),
+        Ok(listener) => Ok((signals, Arc::new(listener))),
         Err(socket::BindError::Live) => {
             refuse(&format!(
                 "cataly hub is already running (socket {} answers)",
@@ -441,11 +448,17 @@ fn stream_cwd(config: &Config) -> std::path::PathBuf {
 }
 
 #[allow(clippy::too_many_lines)]
-async fn serve(paths: &Paths, config: Config, store: Store) -> u8 {
+async fn serve(
+    paths: &Paths,
+    config: Config,
+    store: Store,
+    gateway: Option<embedded::Gateway>,
+) -> u8 {
     let (signals, listener) = match open(paths) {
         Ok(opened) => opened,
         Err(code) => return code,
     };
+    let _socket_file = socket::SocketFile(&paths.socket);
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
     let (supervisor, mut exit_rx) = Supervisor::new(Policy::HUB, shutdown_rx.clone());
     let job_count = config.jobs.len();
@@ -467,7 +480,6 @@ async fn serve(paths: &Paths, config: Config, store: Store) -> u8 {
         Ok(jobs) => jobs,
         Err(e) => {
             refuse(&format!("cataly hub: job recovery: {e}"));
-            let _ = std::fs::remove_file(&paths.socket);
             return exit::FAILED;
         }
     };
@@ -524,6 +536,7 @@ async fn serve(paths: &Paths, config: Config, store: Store) -> u8 {
         control_latency: Latency::default(),
         dedupe: Dedupe::new(),
         shutdown: shutdown_rx.clone(),
+        connections: Arc::new(Semaphore::new(socket::MAX_CONNECTIONS)),
         supervisor: supervisor.clone(),
         lead: Arc::clone(&lead),
         lanes: Arc::clone(&lanes),
@@ -569,7 +582,7 @@ async fn serve(paths: &Paths, config: Config, store: Store) -> u8 {
         &[("socket", &paths.socket.display()), ("jobs", &job_count)],
     );
 
-    let code = wait_for_stop(&hub, signals, &mut exit_rx).await;
+    let code = embedded::wait(&hub, gateway, wait_for_stop(&hub, signals, &mut exit_rx)).await;
     notifier.stopping();
     log::info("hub stopping", &[("status", &code)]);
     let _ = shutdown_tx.send(true);
@@ -585,7 +598,6 @@ async fn serve(paths: &Paths, config: Config, store: Store) -> u8 {
     // A voice call, told to stop with the rest, finishes its accounting while the store is open.
     #[cfg(feature = "voice")]
     hub.voice.wound_down().await;
-    let _ = std::fs::remove_file(&paths.socket);
     code
 }
 

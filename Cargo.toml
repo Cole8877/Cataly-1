@@ -58,7 +58,7 @@ regex = { version = "1.13", default-features = false, features = ["std", "unicod
 ring = { version = "0.17.14", default-features = false }
 rusqlite = { version = "0.41.1", default-features = false, features = ["bundled", "backup", "cache"] }
 rustix = { version = "1.1.6", default-features = false, features = ["std", "fs", "process", "termios"] }
-serde = { version = "1.0.229", default-features = false, features = ["std", "derive"] }
+serde = { version = "1.0.229", default-features = false, features = ["std", "derive", "rc"] }
 serde_json = { version = "1.0.154", default-features = false, features = ["std"] }
 # `io-std`: worker mode speaks its stream on stdin and stdout (docs/design/workers.md 2.2).
 tokio = { version = "1.54.1", default-features = false, features = ["rt-multi-thread", "net", "process", "time", "signal", "sync", "io-util", "io-std", "macros"] }

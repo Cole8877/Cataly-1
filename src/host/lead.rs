@@ -503,12 +503,17 @@ impl Drop for Launched<'_> {
     }
 }
 
+struct State<S> {
+    phase: (Phase, Option<String>),
+    session: Option<Arc<S>>,
+}
+
 /// The standing lead.
 pub(crate) struct Lead<R: Runtime> {
     env: Env<R>,
     mailbox: Mailbox,
-    current: Mutex<Option<Arc<R::Session>>>,
-    status: Mutex<(Phase, Option<String>)>,
+    state: Mutex<State<R::Session>>,
+    changes: watch::Sender<()>,
     starting: AsyncMutex<()>,
     /// Launch attempts ended, so a start that waited for `starting` sees whether one ran meanwhile.
     launched: AtomicU64,
@@ -549,8 +554,11 @@ impl<R: Runtime> Lead<R> {
         Arc::new(Self {
             env,
             mailbox,
-            current: Mutex::new(None),
-            status: Mutex::new((Phase::NotStarted, None)),
+            state: Mutex::new(State {
+                phase: (Phase::NotStarted, None),
+                session: None,
+            }),
+            changes: watch::channel(()).0,
             starting: AsyncMutex::new(()),
             launched: AtomicU64::new(0),
             startup_cancel: watch::channel(false).0,
@@ -581,10 +589,7 @@ impl<R: Runtime> Lead<R> {
     }
 
     fn current(&self) -> Option<Arc<R::Session>> {
-        self.current
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
+        self.state().session.clone()
     }
 
     /// Why the lead may not be stopped now, if it may not.
@@ -592,11 +597,19 @@ impl<R: Runtime> Lead<R> {
         self.current().and_then(|s| s.snapshot().busy())
     }
 
-    fn phase(&self) -> MutexGuard<'_, (Phase, Option<String>)> {
-        self.status.lock().unwrap_or_else(PoisonError::into_inner)
+    fn state(&self) -> MutexGuard<'_, State<R::Session>> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn phase(&self) -> (Phase, Option<String>) {
+        self.state().phase.clone()
     }
 
     fn set_phase(&self, phase: Phase, reason: Option<String>) {
+        self.update_phase(phase, reason, None);
+    }
+
+    fn update_phase(&self, phase: Phase, reason: Option<String>, started: Option<Arc<R::Session>>) {
         match &phase {
             Phase::Held => self
                 .notices
@@ -607,8 +620,15 @@ impl<R: Runtime> Lead<R> {
         if phase != Phase::Starting {
             self.attempt().started_ms = None;
         }
-        *self.phase() = (phase, reason);
-        *self.sleep() = None;
+        {
+            let mut state = self.state();
+            state.phase = (phase, reason);
+            if let Some(session) = started {
+                state.session = Some(session);
+            }
+            *self.sleep() = None;
+        }
+        self.changes.send_replace(());
     }
 
     fn attempt(&self) -> MutexGuard<'_, Attempt> {
@@ -635,7 +655,7 @@ impl<R: Runtime> Lead<R> {
         if self.current().is_some_and(|s| s.alive()) {
             return None;
         }
-        self.phase().1.clone()
+        self.phase().1
     }
 
     fn restarts(&self) -> MutexGuard<'_, Restarts> {
@@ -1224,9 +1244,12 @@ impl<R: Runtime> Lead<R> {
         }
         self.fenced_startup_recorded(started.held.as_deref()).await;
         let _ = self.came.set(how);
-        *self.current.lock().unwrap_or_else(PoisonError::into_inner) = Some(Arc::clone(&session));
         self.closing.store(false, Ordering::Release);
-        self.set_phase(Phase::Live, started.held.clone());
+        self.update_phase(
+            Phase::Live,
+            started.held.clone(),
+            Some(Arc::clone(&session)),
+        );
         self.touch();
         let identity = (started.session_id.clone(), PathBuf::from(&started.file));
         tokio::spawn(Arc::clone(self).watch(
@@ -2052,6 +2075,21 @@ impl<R: Runtime> Lead<R> {
         self.followers.subscribe()
     }
 
+    /// Wakes control followers when the manager phase or hosted child changes.
+    pub(crate) fn changes(&self) -> watch::Receiver<()> {
+        self.changes.subscribe()
+    }
+
+    /// Reads the manager phase and child together, without accessing the store.
+    pub(crate) fn follow_state(&self) -> (Phase, Option<String>, Option<Arc<R::Session>>) {
+        let state = self.state();
+        (
+            state.phase.0.clone(),
+            state.phase.1.clone(),
+            state.session.clone(),
+        )
+    }
+
     /// The current session's snapshot without waiting.
     pub(crate) fn snapshot(&self) -> Option<Arc<Snapshot>> {
         self.current().map(|s| s.snapshot())
@@ -2076,19 +2114,20 @@ impl<R: Runtime> Lead<R> {
         (self.recovered.load(Ordering::Acquire) && !coming).then_some(LeadStart::NotRunning)
     }
 
-    pub(crate) async fn view(&self) -> View {
-        let (phase, mut reason) = self.phase().clone();
-        let recovering = self.recovering();
-        let (pin, language) = {
-            let config = self.env.config.borrow();
-            (
-                config
-                    .lead
-                    .as_ref()
-                    .and_then(|settings| settings.session_id.clone()),
-                config.hub.language,
-            )
-        };
+    async fn status_metadata(
+        &self,
+        reason: &mut Option<String>,
+    ) -> (
+        Option<AnchorView>,
+        Option<crate::store::host::episode::Episode>,
+    ) {
+        let pin = self
+            .env
+            .config
+            .borrow()
+            .lead
+            .as_ref()
+            .and_then(|settings| settings.session_id.clone());
         let metadata = self
             .env
             .store
@@ -2099,16 +2138,39 @@ impl<R: Runtime> Lead<R> {
                 ))
             })
             .await;
-        let (anchor, recovery) = match metadata {
+        match metadata {
             Ok((selected, recovery)) => (anchor_view(selected), recovery),
             Err(error) => {
-                reason = Some(format!("identity/recovery status unavailable: {error}"));
+                *reason = Some(format!("identity/recovery status unavailable: {error}"));
                 (None, None)
             }
-        };
+        }
+    }
+
+    fn format_held_notice(
+        &self,
+        reason: Option<&str>,
+        anchor: Option<&AnchorView>,
+        recovery: Option<&crate::store::host::episode::Episode>,
+    ) -> String {
+        let language = self.env.config.borrow().hub.language;
+        let (_, why) = notice::hold(recovery, reason.unwrap_or("held"));
+        notice::held_text(language, &why, anchor)
+    }
+
+    /// Held status uses the same owner notice as `lead.status`, without reading the inbox.
+    pub(crate) async fn held_notice(&self, mut reason: Option<String>) -> String {
+        let (anchor, recovery) = self.status_metadata(&mut reason).await;
+        self.format_held_notice(reason.as_deref(), anchor.as_ref(), recovery.as_ref())
+    }
+
+    pub(crate) async fn view(&self) -> View {
+        let (phase, mut reason) = self.phase();
+        let recovering = self.recovering();
+        let language = self.env.config.borrow().hub.language;
+        let (anchor, recovery) = self.status_metadata(&mut reason).await;
         let notice = (phase == Phase::Held).then(|| {
-            let (_, why) = notice::hold(recovery.as_ref(), reason.as_deref().unwrap_or("held"));
-            notice::held_text(language, &why, anchor.as_ref())
+            self.format_held_notice(reason.as_deref(), anchor.as_ref(), recovery.as_ref())
         });
         let entries = self.mailbox.list().await.unwrap_or_default();
         let count = |s: &str| entries.iter().filter(|(l, _)| l.state == s).count();

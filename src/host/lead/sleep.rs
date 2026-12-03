@@ -60,8 +60,12 @@ impl<R: Runtime> Lead<R> {
     }
 
     fn fall_asleep(&self, asleep: Asleep) {
-        *self.phase() = (Phase::Asleep, None);
+        let mut state = self.state();
+        state.phase = (Phase::Asleep, None);
+        state.session = None;
         *self.sleep() = Some(asleep);
+        drop(state);
+        self.changes.send_replace(());
     }
 
     /// The lead sleeps and a message that starts a turn waits for it.
@@ -204,7 +208,6 @@ impl<R: Runtime> Lead<R> {
             ..SessionUpdate::default()
         })
         .await;
-        *self.current.lock().unwrap_or_else(PoisonError::into_inner) = None;
         self.fall_asleep(Asleep {
             handle,
             session_id: session_id.clone(),

@@ -100,6 +100,16 @@ struct Inner {
     capabilities: HashMap<String, (String, ToolCapabilities)>,
 }
 
+impl Inner {
+    fn adopt(&mut self, pid: u32, handle: &str, role: Role) {
+        self.pids.retain(|(p, _, _)| *p != pid);
+        if self.pids.len() >= PIDS_MAX {
+            self.pids.pop_front();
+        }
+        self.pids.push_back((pid, handle.to_owned(), Some(role)));
+    }
+}
+
 /// Launch tokens and accepted bridge connections of this hub run.
 #[derive(Default)]
 pub(crate) struct Links {
@@ -496,12 +506,23 @@ impl Links {
     /// Records the OMP process of a session, so a control connection from it or from one of its
     /// descendants gets that session's role (DESIGN 8).
     pub(crate) fn adopt(&self, pid: u32, handle: &str, role: Role) {
+        self.lock().adopt(pid, handle, role);
+    }
+
+    /// Do not let a newly spawned session connect as an unregistered owner while its
+    /// durable ownership record is still being written. `place` takes the same lock.
+    pub(crate) fn spawn_local<E>(
+        &self,
+        handle: &str,
+        role: Role,
+        start: impl FnOnce() -> Result<crate::sys::command::Attached, E>,
+    ) -> Result<crate::sys::command::Attached, E> {
         let mut inner = self.lock();
-        inner.pids.retain(|(p, _, _)| *p != pid);
-        if inner.pids.len() >= PIDS_MAX {
-            inner.pids.pop_front();
+        let child = start()?;
+        if let Some(pid) = child.pid() {
+            inner.adopt(pid, handle, role);
         }
-        inner.pids.push_back((pid, handle.to_string(), Some(role)));
+        Ok(child)
     }
 
     /// The nearest session process in `chain`; a revoked role is explicitly unplaced, never owner.

@@ -1346,6 +1346,7 @@ mod tests {
             role: role.into(),
             text: "hi".into(),
             truncated: false,
+            draft_id: None,
         };
         let quiet = Duration::from_secs(60);
         let mut rechecks = Rechecks::default();

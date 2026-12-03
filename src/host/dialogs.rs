@@ -2,6 +2,7 @@
 //! `get_state`, dialogs (`extension_ui_request`), output-ring entries, `extension_ui_response` answers,
 //! the status precedence, and the spend-offer test of DESIGN 9.2.
 
+use std::borrow::Cow;
 use std::collections::VecDeque;
 use std::ops::Deref;
 use std::sync::Arc;
@@ -422,7 +423,7 @@ pub(crate) enum EntryKind {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub(crate) struct Entry {
     pub(crate) kind: EntryKind,
-    pub(crate) text: String,
+    pub(crate) text: Arc<str>,
 }
 
 /// Output ring entries (HOST req. 40).
@@ -475,6 +476,9 @@ const ENTRY_UNITS: usize = 2_000;
 
 /// The last `limit` UTF-16 code units of `text`, never splitting a character.
 pub(crate) fn last_units(text: &str, limit: usize) -> &str {
+    if text.len() <= limit {
+        return text;
+    }
     let mut units = 0;
     for (at, c) in text.char_indices().rev() {
         units += c.len_utf16();
@@ -492,49 +496,82 @@ pub(crate) fn clean(text: &str) -> String {
         .collect()
 }
 
-/// The text parts of a message's content.
-pub(crate) fn message_text(message: &Value) -> Option<String> {
-    match message.get("content") {
-        Some(Value::String(text)) => Some(text.clone()),
-        Some(Value::Array(content)) => Some(
-            content
+/// Borrow the common single text block; concatenate only when OMP supplied several.
+fn message_text(message: &Value) -> Option<Cow<'_, str>> {
+    match message.get("content")? {
+        Value::String(text) => Some(Cow::Borrowed(text)),
+        Value::Array(content) => {
+            let mut parts = content
                 .iter()
                 .filter(|part| string(part.get("type")) == Some("text"))
-                .filter_map(|part| string(part.get("text")))
-                .collect(),
-        ),
+                .filter_map(|part| string(part.get("text")));
+            let mut text = Cow::Borrowed(parts.next()?);
+            for part in parts {
+                text.to_mut().push_str(part);
+            }
+            Some(text)
+        }
         _ => None,
     }
 }
 
-/// The output ring's view of an assistant message, command output or notice.
-pub(crate) fn entry_of(frame: &Value) -> Option<Entry> {
-    let message = frame.get("message");
-    let kind_of = string(frame.get("type"));
-    let (kind, text) = if kind_of == Some("message_end")
-        && message.is_some_and(|m| string(m.get("role")) == Some("assistant"))
-        && message.is_some_and(|m| m.get("content").is_some_and(Value::is_array))
+/// The event and the recent-output view have different UTF-16 limits. Short assistant
+/// replies use one backing allocation across both rings, subscribers and replay pages.
+pub(crate) struct MessageText {
+    pub(crate) text: Arc<str>,
+    pub(crate) truncated: bool,
+    pub(crate) recent: Option<Entry>,
+}
+
+pub(crate) fn message_output(message: &Value, limit: usize) -> Option<MessageText> {
+    let mut raw = message_text(message)?;
+    if raw.trim().is_empty() {
+        return None;
+    }
+    if raw
+        .chars()
+        .any(|c| c.is_control() && c != '\n' && c != '\t')
     {
-        (EntryKind::Assistant, message.and_then(message_text))
-    } else if kind_of == Some("command_output") {
-        (
-            EntryKind::Output,
-            string(frame.get("text")).map(str::to_owned),
-        )
+        raw = Cow::Owned(clean(&raw));
+    }
+    let kept = last_units(&raw, limit);
+    let text = Arc::<str>::from(kept);
+    let recent = (string(message.get("role")) == Some("assistant")
+        && message.get("content").is_some_and(Value::is_array))
+    .then(|| {
+        let tail = last_units(&raw, ENTRY_UNITS);
+        Entry {
+            kind: EntryKind::Assistant,
+            text: if tail.len() == kept.len() {
+                Arc::clone(&text)
+            } else {
+                tail.into()
+            },
+        }
+    });
+    Some(MessageText {
+        text,
+        truncated: kept.len() < raw.len(),
+        recent,
+    })
+}
+
+/// The output ring's view of command output or a notice.
+pub(crate) fn entry_of(frame: &Value) -> Option<Entry> {
+    let kind_of = string(frame.get("type"));
+    let (kind, text) = if kind_of == Some("command_output") {
+        (EntryKind::Output, string(frame.get("text")))
     } else if kind_of == Some("extension_ui_request")
         && string(frame.get("method")) == Some("notify")
     {
-        (
-            EntryKind::Notice,
-            string(frame.get("message")).map(str::to_owned),
-        )
+        (EntryKind::Notice, string(frame.get("message")))
     } else {
         return None;
     };
     let text = text.filter(|text| !text.trim().is_empty())?;
     Some(Entry {
         kind,
-        text: last_units(&clean(&text), ENTRY_UNITS).to_owned(),
+        text: last_units(&clean(text), ENTRY_UNITS).into(),
     })
 }
 
@@ -1047,18 +1084,37 @@ mod tests {
                 { "type": "text", "text": "/only-literal" }, { "type": "text", "text": 1 },
             ] },
         });
+        let output = message_output(&assistant["message"], 1536).unwrap();
+        let recent = output.recent.unwrap();
+        assert!(!output.truncated);
+        assert!(Arc::ptr_eq(&output.text, &recent.text));
         assert_eq!(
-            serde_json::to_string(&entry_of(&assistant).unwrap()).unwrap(),
+            serde_json::to_string(&recent).unwrap(),
             r#"{"kind":"assistant","text":"[CATALY message]\n/only-literal"}"#
         );
+        let long = json!({"role":"assistant","content":[{"type":"text","text":"prefix\u{0007}🙂\n\tXYZ"}]});
+        let output = message_output(&long, 6).unwrap();
+        assert!(output.truncated);
+        assert_eq!(output.text.as_ref(), "\n\tXYZ");
+        assert_eq!(output.recent.unwrap().text.as_ref(), "prefix🙂\n\tXYZ");
         let user = json!({ "type": "message_end", "message": { "role": "user", "content": [{ "type": "text", "text": "x" }] } });
-        assert_eq!(entry_of(&user), None);
+        assert!(
+            message_output(&user["message"], 1536)
+                .unwrap()
+                .recent
+                .is_none()
+        );
         let string_content =
             json!({ "type": "message_end", "message": { "role": "assistant", "content": "x" } });
-        assert_eq!(entry_of(&string_content), None);
+        assert!(
+            message_output(&string_content["message"], 1536)
+                .unwrap()
+                .recent
+                .is_none()
+        );
         let output = entry_of(&json!({ "type": "command_output", "text": "done" })).unwrap();
         assert_eq!(
-            (output.kind, output.text.as_str()),
+            (output.kind, output.text.as_ref()),
             (EntryKind::Output, "done")
         );
         let notice = entry_of(
@@ -1218,11 +1274,11 @@ mod tests {
         }
         let first = ring.recent();
         assert!(Arc::ptr_eq(&first.0, &ring.recent().0), "copied unchanged");
-        assert_eq!((first.len(), first[0].text.as_str()), (40, "5"));
+        assert_eq!((first.len(), first[0].text.as_ref()), (40, "5"));
         ring.push(output("new"));
         let changed = ring.recent();
         assert!(Arc::ptr_eq(&first[1], &changed[0]), "an entry was copied");
-        assert_eq!(first[39].text, "44", "an earlier snapshot changed");
+        assert_eq!(&*first[39].text, "44", "an earlier snapshot changed");
         let json = serde_json::to_value(&changed).unwrap();
         assert_eq!(json[39], json!({"kind": "output", "text": "new"}));
         assert_eq!(json.as_array().map(Vec::len), Some(40));

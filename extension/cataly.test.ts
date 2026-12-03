@@ -1,6 +1,6 @@
 // Bridge tests (DESIGN 10.4): a fake OMP extension API and a fake hub connection. Run with
 // `bun test extension/`.
-import { expect, spyOn, test } from "bun:test";
+import { expect, spyOn, test, vi } from "bun:test";
 import { bridge, type Bridge, type Deps, fingerprint, socketPath, type Wire } from "./cataly";
 import { ctxOf, fakePi, laneCtx, laneHub } from "./fakes";
 
@@ -532,6 +532,35 @@ function ternHub(sent: any[], hub: { push?: (cmd: any) => void }, first?: Record
 		};
 	};
 }
+
+test("a terminal draft exposes only public main-agent text and cannot reappear after its final", async () => {
+	const pi = fakePi(), sent: { method: string; params: Record<string, unknown> }[] = [];
+	const b = bridge(pi, { env: { CATALY_LAUNCH: "t" }, connect: ternHub(sent, {}), uid: () => 1 });
+	const ctx = ctxOf(pi);
+	await pi.emit("session_start", {}, ctx);
+	const partial = (text: string) => ({ assistantMessageEvent: { type: "text_delta" }, message: { role: "assistant",
+		content: [{ type: "thinking", thinking: "private" }, { type: "toolCall", arguments: "secret" }, { type: "text", text }] } });
+	const drafts = () => sent.filter(line => line.method === "bridge.draft").map(line => line.params);
+	await pi.emit("message_update", partial("sub"), ctxOf(pi, "sub"));
+	await pi.emit("message_update", partial("한"), ctx);
+	expect(drafts()).toEqual([{ session: "s1", text: "한", truncated: false }]);
+	vi.useFakeTimers();
+	try {
+		await pi.emit("message_update", partial("한글"), ctx);
+		await pi.emit("message_end", { message: { role: "assistant", content: "확정" } }, ctx);
+		const count = drafts().length;
+		vi.advanceTimersByTime(100);
+		expect(drafts()).toHaveLength(count);
+	} finally {
+		vi.useRealTimers();
+	}
+	expect(sent.findLast(line => line.params?.kind === "message_end")?.params.text).toBe("확정");
+	const seq = b.seq;
+	b.wire = undefined;
+	await pi.emit("message_update", partial("offline"), ctx);
+	expect(b.queue).toHaveLength(0);
+	expect(b.seq).toBe(seq);
+});
 
 /** The fake catalog models literal IDs, routes, and the stock resolver's permissive fallback. */
 const CATALOG = ["fake/primary", "fake/second", "fake/glm:high", "ollama/qwen:14b", "openrouter/base",

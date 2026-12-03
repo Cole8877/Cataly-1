@@ -29,8 +29,8 @@ use super::dialogs::{
 use super::model::{ChangeTarget, ModelState, Proof, Resolution, Selection};
 use super::startup::{Cleanup, STARTUP_BUDGET, StartupOutcome, StartupStage};
 use super::{
-    Control, DeliverOutcome, Delivery, EventPage, OnFallback, Role, Runtime, SessionEvent,
-    Snapshot, StartError, StartSpec, Started, StopRecord, Timing,
+    Control, DeliverOutcome, Delivery, EventPage, EventView, OnFallback, Role, Runtime,
+    SessionEvent, Snapshot, StartError, StartSpec, Started, StopRecord, Timing, draft,
 };
 use crate::log;
 use crate::omp::launch::{Launch, Target, session_env};
@@ -168,16 +168,17 @@ impl Headless {
         ownership
             .identify(spec.expected_id.as_deref(), None)
             .map_err(StartError::Refused)?;
-        let mut child =
-            match command::attach(&argv, Some(&spec.cwd), &env, Some(&stderr), STDERR_CAP) {
-                Ok(child) => child,
-                Err(error) => {
-                    ownership
-                        .finished(Cleanup::NotSpawned)
-                        .map_err(StartError::Refused)?;
-                    return Err(StartError::Refused(error.to_string()));
-                }
-            };
+        let mut child = match self.links.spawn_local(&spec.handle, spec.role, || {
+            command::attach(&argv, Some(&spec.cwd), &env, Some(&stderr), STDERR_CAP)
+        }) {
+            Ok(child) => child,
+            Err(error) => {
+                ownership
+                    .finished(Cleanup::NotSpawned)
+                    .map_err(StartError::Refused)?;
+                return Err(StartError::Refused(error.to_string()));
+            }
+        };
         if let Err(detail) = ownership.spawned(child.pid()).await {
             return Err(local_cleanup::finish(
                 child,
@@ -189,10 +190,6 @@ impl Headless {
                 },
             )
             .await);
-        }
-        // Its shell and tools act in this session's role on the control socket (DESIGN 8).
-        if let Some(pid) = child.pid() {
-            self.links.adopt(pid, &spec.handle, spec.role);
         }
         let (Some(stdin), Some(stdout)) = (child.take_stdin(), child.take_stdout()) else {
             return Err(local_cleanup::finish(
@@ -503,10 +500,19 @@ struct State {
     wake_written: Option<Instant>,
     seq: u64,
     log: VecDeque<(u64, SessionEvent)>,
+    /// The assistant message being written, shown as a transient draft.
+    building: draft::Building,
+    drafts: draft::Drafts,
     updated_ms: i64,
 }
 
 impl State {
+    /// Drops the message being assembled and its draft: the turn, session or stream ended.
+    fn end_draft(&mut self) {
+        self.building.reset();
+        self.drafts.clear();
+    }
+
     fn check_model_session(&self, target: ChangeTarget<'_>) -> Result<(), String> {
         let current = self.latest.as_ref().filter(|s| {
             self.bound
@@ -653,12 +659,6 @@ impl Drop for Busy<'_> {
     fn drop(&mut self) {
         self.0.store(false, Ordering::Release);
     }
-}
-
-fn cut(text: &str) -> (String, bool) {
-    let clean = dialogs::clean(text);
-    let kept = dialogs::last_units(&clean, MESSAGE_CUT);
-    (kept.to_string(), kept.len() < clean.len())
 }
 
 /// How OMP and providers word a usage limit.
@@ -811,6 +811,11 @@ impl Session {
             )
         };
         let _ = call("set_ask_dialog", &[("enabled", json!(true))]).await;
+        // Every event still comes, but each `message_update` carries only the block it touches
+        // instead of the whole partial message. An OMP without this answers an error and keeps
+        // sending full snapshots, which the draft reads as well.
+        let filter = [("events", Value::Null), ("messageUpdates", json!("delta"))];
+        let _ = call("set_event_filter", &filter).await;
         let state = async || {
             let reply = call("get_state", &[]).await.map_err(BindFailure::Rpc)?;
             if !reply.success {
@@ -1242,6 +1247,7 @@ impl Inner {
             &[("handle", &self.handle), ("reason", &reason)],
         );
         st.fault = Some(reason.to_string());
+        st.end_draft();
         self.emit(
             &mut st,
             SessionEvent::Fault {
@@ -1559,6 +1565,7 @@ impl Inner {
         };
         st.stop = Some(record.clone());
         st.dialogs.clear();
+        st.end_draft();
         self.emit(
             &mut st,
             SessionEvent::Stopped {
@@ -1607,6 +1614,7 @@ impl Inner {
                 let mut st = self.lock();
                 st.fresh = false;
                 st.turn_done = true;
+                st.end_draft();
                 self.emit(
                     &mut st,
                     SessionEvent::TurnEnded {
@@ -1619,6 +1627,7 @@ impl Inner {
                 self.queue_readback();
             }
             "message_end" => self.on_message(frame),
+            "message_start" | "message_update" => self.on_draft(kind, frame),
             // A finished step of work, for oversight (`Snapshot::worked_ms`).
             "tool_execution_end" | "turn_end" => {
                 let mut st = self.lock();
@@ -1679,6 +1688,23 @@ impl Inner {
         }
     }
 
+    /// An assistant message being written becomes the session's draft; a new one drops whatever an
+    /// unfinished one showed. Nothing comes back once the session faulted or stopped.
+    fn on_draft(&self, kind: &str, frame: &Value) {
+        let mut st = self.lock();
+        let st = &mut *st;
+        if kind == "message_start" {
+            if frame.pointer("/message/role").and_then(Value::as_str) == Some("assistant") {
+                st.end_draft();
+            }
+        } else if st.fault.is_none()
+            && st.stop.is_none()
+            && let Some(text) = st.building.update(frame)
+        {
+            st.drafts.show(&text, MESSAGE_CUT);
+        }
+    }
+
     fn on_message(&self, frame: &Value) {
         let Some(message) = frame.get("message") else {
             return;
@@ -1690,20 +1716,28 @@ impl Inner {
         if role != "assistant" && role != "user" {
             return;
         }
-        let Some(text) = dialogs::message_text(message).filter(|t| !t.trim().is_empty()) else {
+        let output = dialogs::message_output(message, MESSAGE_CUT);
+        let mut st = self.lock();
+        // The final message settles the draft, even when it has no text to show.
+        let draft_id = if role == "assistant" {
+            st.building.reset();
+            st.drafts.settle()
+        } else {
+            None
+        };
+        let Some(output) = output else {
             return;
         };
-        let mut st = self.lock();
-        if let Some(entry) = dialogs::entry_of(frame) {
+        if let Some(entry) = output.recent {
             st.ring.push(entry);
         }
-        let (text, truncated) = cut(&text);
         self.emit(
             &mut st,
             SessionEvent::Message {
                 role: role.to_string(),
-                text,
-                truncated,
+                text: output.text,
+                truncated: output.truncated,
+                draft_id,
             },
         );
         self.publish(&mut st);
@@ -1903,17 +1937,21 @@ impl Control for Session {
 
     fn events_after(&self, after: u64, limit: usize) -> EventPage {
         let st = self.inner.lock();
-        let oldest = st.log.front().map_or(st.seq + 1, |(n, _)| *n);
-        EventPage {
-            missed: after + 1 < oldest,
-            events: st
-                .log
-                .iter()
-                .filter(|(n, _)| *n > after)
-                .take(limit.clamp(1, EVENT_PAGE))
-                .cloned()
-                .collect(),
+        EventPage::retained(&st.log, after, limit, st.seq)
+    }
+
+    fn event_view(&self, after: u64) -> EventView {
+        let st = self.inner.lock();
+        EventView {
+            snapshot: self.snapshot(),
+            last_event: st.seq,
+            page: EventPage::retained(&st.log, after, EVENT_PAGE, st.seq),
+            draft: st.drafts.active(),
         }
+    }
+
+    fn drafts(&self) -> watch::Receiver<()> {
+        self.inner.lock().drafts.subscribe()
     }
 
     fn alive(&self) -> bool {
@@ -2502,6 +2540,129 @@ mod tests {
         assert_eq!(fake.seen("prompt").len(), 0);
     }
 
+    /// A streamed assistant message shows as one bounded draft of its text only, never as ring
+    /// events; the final message settles it by ID, and a fault ends it for good.
+    #[tokio::test]
+    async fn message_updates_show_a_transient_draft_settled_by_the_final_message() {
+        let fake = Fake::start();
+        let session = started(&fake).await;
+        let filter = fake.seen("set_event_filter");
+        assert_eq!(filter.len(), 1);
+        assert_eq!(filter[0]["events"], Value::Null);
+        assert_eq!(filter[0]["messageUpdates"], "delta");
+        let draft_is = async |want: Option<(u64, &str)>| {
+            for _ in 0..300 {
+                let draft = session.event_view(0).draft;
+                if draft.as_ref().map(|d| (d.id, &*d.text)) == want {
+                    return;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            panic!(
+                "draft never became {want:?}: {:?}",
+                session.event_view(0).draft
+            );
+        };
+        let update = |event: Value| {
+            json!({"type": "message_update", "messageId": "msg-1",
+                "message": {"role": "assistant"}, "assistantMessageEvent": event})
+        };
+        let before = session.event_view(0).last_event;
+        fake.push(json!({"type": "message_start", "messageId": "msg-1", "message": {"role": "assistant", "content": []}}));
+        fake.push(update(
+            json!({"type": "thinking_delta", "contentIndex": 0, "delta": "private plan"}),
+        ));
+        fake.push(update(
+            json!({"type": "text_start", "contentIndex": 1, "block": {"type": "text"}}),
+        ));
+        fake.push(update(
+            json!({"type": "text_delta", "contentIndex": 1, "delta": "한글 🌱"}),
+        ));
+        fake.push(update(
+            json!({"type": "toolcall_delta", "contentIndex": 2, "delta": "{\"command\":\"rm\"}"}),
+        ));
+        // Another role's update and a malformed one change nothing.
+        fake.push(
+            json!({"type": "message_update", "message": {"role": "user", "content": "typed"}}),
+        );
+        fake.push(json!({"type": "message_update", "messageId": "msg-1", "message": {"role": "assistant"}}));
+        draft_is(Some((1, "한글 🌱"))).await;
+        fake.push(update(
+            json!({"type": "text_delta", "contentIndex": 1, "delta": "\u{1b}[1m done"}),
+        ));
+        draft_is(Some((1, "한글 🌱[1m done"))).await;
+        assert_eq!(
+            session.event_view(0).last_event,
+            before,
+            "updates are not numbered events"
+        );
+        fake.push(json!({"type": "message_end", "messageId": "msg-1", "message": {"role": "assistant",
+            "content": [{"type": "thinking", "thinking": "private plan"}, {"type": "text", "text": "한글 🌱 done."}],
+            "stopReason": "stop"}}));
+        draft_is(None).await;
+        let view = session.event_view(before);
+        assert_eq!(
+            view.page.events,
+            vec![(
+                before + 1,
+                SessionEvent::Message {
+                    role: "assistant".into(),
+                    text: "한글 🌱 done.".into(),
+                    truncated: false,
+                    draft_id: Some(1),
+                }
+            )]
+        );
+        // The next message gets its own ID; an unfinished one is dropped by a new start.
+        let next = |id: &str, text: &str| {
+            json!({"type": "message_update", "messageId": id, "message": {"role": "assistant"},
+                "assistantMessageEvent": {"type": "text_delta", "contentIndex": 0, "delta": text}})
+        };
+        fake.push(next("msg-2", "abandoned"));
+        draft_is(Some((2, "abandoned"))).await;
+        fake.push(json!({"type": "message_start", "messageId": "msg-3", "message": {"role": "assistant", "content": []}}));
+        draft_is(None).await;
+        fake.push(next("msg-3", "partial"));
+        draft_is(Some((3, "partial"))).await;
+        // A fault ends the draft, and later updates never bring it back.
+        fake.push(json!({"type": "rpc_frame_error"}));
+        fake.wait_for(&session, |s| s.status == Status::Error).await;
+        draft_is(None).await;
+        fake.push(next("msg-3", " more"));
+        fake.push(
+            json!({"type": "message_end", "message": {"role": "assistant",
+            "content": [{"type": "text", "text": "late"}]}}),
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert_eq!(session.event_view(0).draft, None);
+    }
+
+    /// An OMP without the delta projection sends whole snapshots; the draft reads those too.
+    #[tokio::test]
+    async fn full_message_snapshots_show_the_same_draft() {
+        let fake = Fake::start();
+        let session = started(&fake).await;
+        fake.push(
+            json!({"type": "message_update", "messageId": "msg-1", "message": {"role": "assistant",
+            "content": [{"type": "thinking", "thinking": "hidden"}, {"type": "text", "text": "Hel"},
+                {"type": "toolCall", "id": "t1", "name": "bash", "arguments": {"command": "ls"}}]},
+            "assistantMessageEvent": {"type": "text_delta", "contentIndex": 1, "delta": "l"}}),
+        );
+        for _ in 0..300 {
+            if session.event_view(0).draft.is_some() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        let draft = session.event_view(0).draft.unwrap();
+        assert_eq!((draft.id, &*draft.text), (1, "Hel"));
+        // Stopping ends it.
+        session
+            .inner
+            .record_stop("clean".into(), None, Cleanup::Unknown);
+        assert_eq!(session.event_view(0).draft, None);
+    }
+
     /// Acceptance check 8: a spend offer is cancelled within 1 s and reported; three in 10 minutes fence.
     #[tokio::test]
     async fn spend_offers_are_cancelled_and_fence_at_three() {
@@ -2567,8 +2728,10 @@ mod tests {
         fake.push(json!({"type": "model_changed"}));
         fake.push(json!({"type": "retry_fallback_applied", "from": "fake/primary", "to": "fake/other", "role": "advisor", "reason": "usage limit"}));
         fake.push(sync);
-        fake.wait_for(&session, |s| s.recent.iter().any(|e| e.text == "sync"))
-            .await;
+        fake.wait_for(&session, |s| {
+            s.recent.iter().any(|e| e.text.as_ref() == "sync")
+        })
+        .await;
         // OMP restores the requested model; the turn ends.
         fake.set(|s| {
             s.streaming = false;
@@ -2917,16 +3080,20 @@ mod tests {
             .await;
         fake.push(json!({"type": "model_changed"}));
         fake.push(sync("one"));
-        fake.wait_for(&session, |s| s.recent.iter().any(|e| e.text == "one"))
-            .await;
+        fake.wait_for(&session, |s| {
+            s.recent.iter().any(|e| e.text.as_ref() == "one")
+        })
+        .await;
         assert_eq!(
             session.set_model("fake/backup").await.unwrap().model(),
             "fake/backup"
         );
         fake.push(json!({"type": "model_changed"}));
         fake.push(sync("two"));
-        fake.wait_for(&session, |s| s.recent.iter().any(|e| e.text == "two"))
-            .await;
+        fake.wait_for(&session, |s| {
+            s.recent.iter().any(|e| e.text.as_ref() == "two")
+        })
+        .await;
         let mut unexpected = Vec::new();
         while let Ok((_, event)) = events.try_recv() {
             if let SessionEvent::ModelUnexpected { model, requested } = event {

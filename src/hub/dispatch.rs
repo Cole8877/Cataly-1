@@ -371,6 +371,21 @@ fn ok<T: Serialize>(value: &T) -> Result<Value, Failure> {
     })
 }
 
+/// The owner boundary shared by unary requests and owner-only streams.
+pub(super) fn owner_refusal(id: u64, name: &str, caller: &Authority) -> Option<Response> {
+    (caller != &Authority::Owner).then(|| {
+        Response::err(
+            id,
+            ErrorClass::Rejected.as_str(),
+            format!(
+                "{name} is the owner's alone; this caller runs inside a Cataly session ({}) and \
+                 cannot act with the owner's authority",
+                caller.name()
+            ),
+        )
+    })
+}
+
 /// Answers one request.
 pub(crate) async fn dispatch(hub: &Hub, request: Incoming, caller: Authority) -> Response {
     let Incoming {
@@ -382,16 +397,10 @@ pub(crate) async fn dispatch(hub: &Hub, request: Incoming, caller: Authority) ->
     let Some(spec) = METHODS.iter().find(|m| m.name == name) else {
         return Response::err(id, code::UNKNOWN_METHOD, format!("unknown method '{name}'"));
     };
-    if spec.needs == Needs::Owner && caller != Authority::Owner {
-        return Response::err(
-            id,
-            ErrorClass::Rejected.as_str(),
-            format!(
-                "{name} is the owner's alone; this caller runs inside a Cataly session ({}) and \
-                 cannot act with the owner's authority",
-                caller.name()
-            ),
-        );
+    if spec.needs == Needs::Owner
+        && let Some(refusal) = owner_refusal(id, &name, &caller)
+    {
+        return refusal;
     }
     if spec.name == method::WHOAMI {
         let lane = match &caller {
@@ -520,6 +529,12 @@ impl std::io::Write for JsonSize {
     }
 }
 
+pub(super) fn json_size(value: &impl Serialize) -> serde_json::Result<usize> {
+    let mut size = JsonSize(0);
+    serde_json::to_writer(&mut size, value)?;
+    Ok(size.0)
+}
+
 /// Leave room for the response envelope (including a full-width request ID) and newline.
 const EVENTS_BYTES: usize = proto::MAX_LINE - 1024;
 
@@ -533,7 +548,7 @@ async fn events_since(store: &crate::store::Store, p: EventsParams) -> Result<Va
             (None, None) => r.events_latest(limit),
         })
         .await?;
-    let mut size = JsonSize(0);
+    let mut remaining = EVENTS_BYTES;
     let mut keep = 0;
     let mut candidates = events.iter();
     while let Some(event) = if latest {
@@ -541,14 +556,15 @@ async fn events_since(store: &crate::store::Store, p: EventsParams) -> Result<Va
     } else {
         candidates.next()
     } {
-        serde_json::to_writer(&mut size, event).map_err(|e| Failure {
+        let size = json_size(event).map_err(|e| Failure {
             code: code::INTERNAL,
             message: e.to_string(),
         })?;
-        size.0 += 1; // Array separator; the envelope's brackets are in the headroom.
-        if size.0 > EVENTS_BYTES {
+        // Array separator; the envelope's brackets are in the headroom.
+        if size + 1 > remaining {
             break;
         }
+        remaining -= size + 1;
         keep += 1;
     }
     let more = if keep == events.len() {

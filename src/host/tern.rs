@@ -35,7 +35,7 @@ use super::model::{
     supports_change_proof,
 };
 use super::{
-    Control, DeliverOutcome, Delivery, EventPage, Role, Runtime, SessionEvent, Snapshot,
+    Control, DeliverOutcome, Delivery, EventPage, EventView, Role, Runtime, SessionEvent, Snapshot,
     StartError, StartSpec, Started, StopRecord, Timing,
 };
 use crate::log;
@@ -346,7 +346,11 @@ struct State {
     pending: HashMap<u64, oneshot::Sender<Value>>,
     next: u64,
     seq: u64,
+    /// Last sequence before this conversation; older retained events are not its history.
+    event_start: u64,
     log: VecDeque<(u64, SessionEvent)>,
+    /// The assistant message the bridge says is being written, shown as a transient draft.
+    drafts: super::draft::Drafts,
     updated_ms: i64,
     attached: Option<oneshot::Sender<()>>,
 }
@@ -369,11 +373,15 @@ impl State {
         if self.current.as_ref() == Some(&current) {
             return false;
         }
+        if self.current_id().is_some_and(|id| id != current.0) {
+            self.event_start = self.seq;
+        }
         self.current = Some(current);
         self.current_revision = self.current_revision.wrapping_add(1);
         self.model = None;
         self.upstream = None;
         self.thinking = None;
+        self.drafts.clear();
         true
     }
 
@@ -595,10 +603,12 @@ impl Port {
         let _ = self.events.send((st.seq, event));
     }
 
+    /// A notice that the link or conversation changed under the session; any draft ends with it.
     fn notice(st: &mut State, text: String) {
+        st.drafts.clear();
         st.ring.push(Entry {
             kind: EntryKind::Notice,
-            text,
+            text: text.into(),
         });
     }
 
@@ -650,6 +660,7 @@ impl Port {
         st.dialogs.clear();
         st.forms.clear();
         st.wire = None;
+        st.drafts.clear();
         for (_, waiter) in st.pending.drain() {
             drop(waiter);
         }
@@ -756,6 +767,7 @@ impl Port {
                 return;
             }
             st.wire = None;
+            st.drafts.clear();
             for (_, waiter) in st.pending.drain() {
                 drop(waiter);
             }
@@ -837,11 +849,15 @@ impl Port {
             .unwrap_or("session_switch");
         let mut st = self.lock();
         st.last_rx = Some(Instant::now());
+        let moving = matches!(
+            kind,
+            "session_switch" | "session_branch" | "session_tree" | "session_current"
+        );
+        if !moving && text_of(params, "session").is_some_and(|id| st.current_id() != Some(id)) {
+            return;
+        }
         match kind {
             "snapshot" => {
-                if text_of(params, "session").is_some_and(|id| st.current_id() != Some(id)) {
-                    return;
-                }
                 Self::read_facts(&mut st, params);
             }
             "agent_start" => {
@@ -860,6 +876,7 @@ impl Port {
                 st.idle = !will_continue;
                 st.turn_started_ms = None;
                 st.turn_ended_ms = Some(now_ms());
+                st.drafts.clear();
                 self.emit(
                     &mut st,
                     SessionEvent::TurnEnded {
@@ -944,11 +961,40 @@ impl Port {
         }
     }
 
+    /// One `bridge.draft`: the visible text so far of the assistant message the main agent is
+    /// writing, sent unnumbered and only while connected. Empty text ends the draft (a new message
+    /// started). Drafts for another conversation, or once the turn, link or session ended, are
+    /// dropped, so a late one never brings a preview back.
+    pub(crate) fn draft(&self, params: &Value) {
+        let mut st = self.lock();
+        st.last_rx = Some(Instant::now());
+        if st.stop.is_some()
+            || st.fault.is_some()
+            || st.lost
+            || st.wire.is_none()
+            || st.idle
+            || text_of(params, "session") != st.current_id()
+        {
+            return;
+        }
+        match params.get("text").and_then(Value::as_str) {
+            Some("") => st.drafts.clear(),
+            Some(text) => st.drafts.show(text, MESSAGE_CUT),
+            None => {}
+        }
+    }
+
     fn message(&self, st: &mut State, params: &Value) {
         let role = text_of(params, "role").unwrap_or_default().to_string();
+        // The final message settles the draft, even when it has no text to show.
+        let draft_id = if role == "assistant" {
+            st.drafts.settle()
+        } else {
+            None
+        };
         let raw = text_of(params, "text").unwrap_or_default();
         let clean = dialogs::clean(raw);
-        let kept = dialogs::last_units(&clean, MESSAGE_CUT).to_string();
+        let kept: Arc<str> = dialogs::last_units(&clean, MESSAGE_CUT).into();
         let truncated = kept.len() < clean.len()
             || params.get("truncated").and_then(Value::as_bool) == Some(true);
         if role == "assistant" && !kept.trim().is_empty() {
@@ -963,6 +1009,7 @@ impl Port {
                 role,
                 text: kept,
                 truncated,
+                draft_id,
             },
         );
     }
@@ -1244,17 +1291,26 @@ impl Control for Session {
 
     fn events_after(&self, after: u64, limit: usize) -> EventPage {
         let st = self.port.lock();
-        let oldest = st.log.front().map_or(st.seq + 1, |(n, _)| *n);
-        EventPage {
-            missed: after + 1 < oldest,
-            events: st
-                .log
-                .iter()
-                .filter(|(n, _)| *n > after)
-                .take(limit.clamp(1, super::headless::EVENT_PAGE))
-                .cloned()
-                .collect(),
+        EventPage::retained(&st.log, after, limit, st.seq)
+    }
+
+    fn event_view(&self, after: u64) -> EventView {
+        let st = self.port.lock();
+        EventView {
+            snapshot: self.snapshot(),
+            last_event: st.seq,
+            page: EventPage::retained(
+                &st.log,
+                after.max(st.event_start),
+                super::headless::EVENT_PAGE,
+                st.seq,
+            ),
+            draft: st.drafts.active(),
         }
+    }
+
+    fn drafts(&self) -> watch::Receiver<()> {
+        self.port.lock().drafts.subscribe()
     }
 
     fn alive(&self) -> bool {

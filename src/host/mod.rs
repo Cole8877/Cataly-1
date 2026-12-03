@@ -7,6 +7,7 @@
 
 pub(crate) mod bridge;
 pub(crate) mod dialogs;
+pub(crate) mod draft;
 pub(crate) mod headless;
 pub(crate) mod hosted;
 pub(crate) mod inbox;
@@ -20,6 +21,7 @@ pub(crate) mod testing;
 #[cfg(feature = "voice")]
 pub(crate) mod voice;
 
+use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
@@ -205,8 +207,11 @@ pub(crate) enum SessionEvent {
     },
     Message {
         role: String,
-        text: String,
+        text: Arc<str>,
         truncated: bool,
+        /// The transient draft this assistant message settles, when one was shown.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        draft_id: Option<u64>,
     },
     DialogOpened {
         dialog: Dialog,
@@ -412,10 +417,44 @@ pub(crate) enum Busy {
 }
 
 /// A page of numbered events; `missed` when the caller's number is older than the oldest kept.
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Default, Serialize)]
 pub(crate) struct EventPage {
     pub(crate) events: Vec<(u64, SessionEvent)>,
     pub(crate) missed: bool,
+}
+
+impl EventPage {
+    fn retained(
+        log: &VecDeque<(u64, SessionEvent)>,
+        after: u64,
+        limit: usize,
+        last_event: u64,
+    ) -> Self {
+        if after >= last_event {
+            return Self::default();
+        }
+        let oldest = log
+            .front()
+            .map_or(last_event.saturating_add(1), |(n, _)| *n);
+        Self {
+            missed: after.saturating_add(1) < oldest,
+            events: log
+                .iter()
+                .filter(|(n, _)| *n > after)
+                .take(limit.clamp(1, headless::EVENT_PAGE))
+                .cloned()
+                .collect(),
+        }
+    }
+}
+
+/// The runtime's snapshot, numbered event page and active draft read under the same state lock.
+pub(crate) struct EventView {
+    pub(crate) snapshot: Arc<Snapshot>,
+    pub(crate) last_event: u64,
+    pub(crate) page: EventPage,
+    /// The assistant message being written; it belongs to `last_event`, not to an older page.
+    pub(crate) draft: Option<draft::Draft>,
 }
 
 /// Starts sessions of one runtime (DESIGN 4.1).
@@ -441,6 +480,9 @@ pub(crate) trait Control: Send + Sync + 'static {
     fn states(&self) -> tokio::sync::watch::Receiver<Arc<Snapshot>>;
     fn subscribe(&self) -> broadcast::Receiver<(u64, SessionEvent)>;
     fn events_after(&self, after: u64, limit: usize) -> EventPage;
+    fn event_view(&self, after: u64) -> EventView;
+    /// Wakes when the active draft changes; [`Control::event_view`] reads it.
+    fn drafts(&self) -> tokio::sync::watch::Receiver<()>;
     /// Whether the child is still running.
     fn alive(&self) -> bool;
     /// Where this running OMP reads its own settings. Tern sessions are local.

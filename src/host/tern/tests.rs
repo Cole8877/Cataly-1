@@ -555,6 +555,108 @@ async fn a_user_switch_moves_the_current_session_and_deliveries_follow_it() {
 }
 
 #[tokio::test]
+async fn lead_event_view_replays_only_the_current_tern_conversation() {
+    let (session, _) = bound(|_| json!({ "sent": true })).await;
+    let message = |id, text| json!({ "kind": "message_end", "session": id, "role": "assistant", "text": text });
+    session.port.event(&message("s1", "before the switch"));
+    let before = session.event_view(0);
+    assert_eq!(before.snapshot.session_id.as_deref(), Some("s1"));
+    assert_eq!(before.page.events.len(), 1);
+
+    session
+        .port
+        .event(&json!({ "kind": "session_switch", "session": "s2", "file": "/tmp/s2.jsonl" }));
+    session
+        .port
+        .event(&message("s1", "late from the old conversation"));
+    session
+        .port
+        .event(&message("s2", "from the new conversation"));
+
+    let after = session.event_view(0);
+    assert_eq!(after.snapshot.session_id.as_deref(), Some("s2"));
+    assert!(!after.page.missed);
+    assert_eq!(
+        after.page.events,
+        vec![(
+            before.last_event + 1,
+            SessionEvent::Message {
+                role: "assistant".into(),
+                text: "from the new conversation".into(),
+                truncated: false,
+                draft_id: None,
+            }
+        )]
+    );
+}
+
+#[tokio::test]
+async fn bridge_drafts_preview_the_turn_and_settle_or_end_with_it() {
+    let (session, _) = bound(|_| json!({ "sent": true })).await;
+    let port = &session.port;
+    let draft = |id: &str, text: &str| json!({ "session": id, "text": text });
+    let shown = || {
+        session
+            .event_view(0)
+            .draft
+            .map(|d| (d.id, d.text.to_string()))
+    };
+    let mut wake = session.drafts();
+    // Outside a turn a draft is dropped.
+    port.event(&json!({ "kind": "agent_end", "session": "s1" }));
+    port.draft(&draft("s1", "stale"));
+    assert_eq!(shown(), None);
+    port.event(&json!({ "kind": "agent_start", "session": "s1" }));
+    wake.borrow_and_update();
+    let started = session.event_view(0).last_event;
+    port.draft(&draft("s1", "Hel\u{7}"));
+    assert!(wake.has_changed().unwrap());
+    assert_eq!(shown(), Some((1, "Hel".into())));
+    port.draft(&draft("s1", "Hello"));
+    // Another conversation's draft, or one without text, changes nothing.
+    port.draft(&draft("s2", "other"));
+    port.draft(&json!({ "session": "s1" }));
+    assert_eq!(shown(), Some((1, "Hello".into())));
+    let before = session.event_view(0).last_event;
+    assert_eq!(before, started, "drafts are not numbered events");
+    port.event(
+        &json!({ "kind": "message_end", "session": "s1", "role": "assistant", "text": "Hello." }),
+    );
+    let view = session.event_view(before);
+    assert_eq!(view.draft, None);
+    assert!(matches!(
+        &view.page.events[..],
+        [(
+            _,
+            SessionEvent::Message {
+                draft_id: Some(1),
+                ..
+            }
+        )]
+    ));
+    // Empty text resets; each new message gets its own ID.
+    port.draft(&draft("s1", "second"));
+    assert_eq!(shown(), Some((2, "second".into())));
+    port.draft(&draft("s1", ""));
+    assert_eq!(shown(), None);
+    port.draft(&draft("s1", "third"));
+    assert_eq!(shown(), Some((3, "third".into())));
+    // The turn's end, a switch, and a stop each end the draft.
+    port.event(&json!({ "kind": "agent_end", "session": "s1" }));
+    assert_eq!(shown(), None);
+    port.event(&json!({ "kind": "agent_start", "session": "s1" }));
+    port.draft(&draft("s1", "fourth"));
+    port.event(&json!({ "kind": "session_switch", "session": "s2", "file": "/tmp/s2.jsonl" }));
+    assert_eq!(shown(), None);
+    port.draft(&draft("s2", "fifth"));
+    assert_eq!(shown(), Some((5, "fifth".into())));
+    port.record_stop("clean".into(), None);
+    assert_eq!(shown(), None);
+    port.draft(&draft("s2", "after the stop"));
+    assert_eq!(shown(), None);
+}
+
+#[tokio::test]
 async fn a_panel_model_change_refuses_the_old_conversation_in_the_same_process() {
     let (session, seen) = bound(|cmd| {
         let mut reply = resolution(cmd["model"].as_str().unwrap(), None);
