@@ -131,12 +131,12 @@ pub(crate) fn set_rendered(text: &str, section: &str, key: &str, rendered: &str)
     });
     if let Some(i) = existing {
         // A value may go on over several lines (an array, a multi-line string): all of them go,
-        // and a comment after a value that ends on a later line stays.
+        // and a comment after the value stays, even when it ends on the first line.
         let (last, tail) = value_lines(text, section, key)
             .filter(|v| v.first == i)
             .map_or((i, ""), |v| (v.last, v.tail));
-        let line = if last > i && tail.trim_start().starts_with('#') {
-            format!("{line} {}", tail.trim_start())
+        let line = if tail.trim_start().starts_with('#') {
+            format!("{line}{}", tail.trim_end_matches('\r'))
         } else {
             line
         };

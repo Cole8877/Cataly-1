@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixes
+
+- Replacing a one-line configuration value now keeps its trailing TOML comment.
+
 ## 0.2.12 (2026-12-08)
 
 ### Upgrade notes
