@@ -113,13 +113,22 @@ impl Default for SessionSettings {
     }
 }
 
+/// The folder, in the home folder, a new chat session works in when `[cataly] cwd` is unset.
+pub(crate) const LEAD_FOLDER: &str = "cataly-lead";
+
+/// Where a new chat session works when `[cataly] cwd` is unset: Cataly's own folder, so its files
+/// and the memory OMP keeps by folder never mix with the home folder's. `None` without `HOME`.
+pub(crate) fn default_lead_cwd() -> Option<PathBuf> {
+    std::env::var_os("HOME").map(|home| PathBuf::from(home).join(LEAD_FOLDER))
+}
+
 /// `[cataly]`: present means the hub keeps a standing chat session.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct LeadSettings {
     /// `provider/id`.
     pub(crate) model: String,
     pub(crate) thinking: Option<String>,
-    /// Working directory; default the home directory.
+    /// Working directory of a new session; default [`default_lead_cwd`].
     pub(crate) cwd: Option<PathBuf>,
     /// The lead must resume exactly this OMP session (HOST req. 82).
     pub(crate) session_id: Option<String>,

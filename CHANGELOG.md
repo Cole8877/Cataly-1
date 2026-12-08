@@ -4,6 +4,15 @@
 
 ### Changes
 
+- A new Cataly chat session without `[cataly] cwd` works in its own folder, `~/cataly-lead`
+  (made owner-only the first time), instead of your home folder, so its files, and what keys on
+  the working folder (project rules, memory tools), no longer mix with everything else started
+  from your home folder. A conversation Cataly already has still resumes in the folder it
+  recorded, the home folder included, and `~/cataly-lead` is not made for it; only a new
+  conversation (the first one, or `cataly chat start --fresh`) starts there. A set `cwd` wins as
+  before; set it to your home folder to keep new conversations there. Cataly's stream jobs
+  follow: without `cwd` they run in the folder of the conversation Cataly resumes (your home
+  folder for one started there, as before), else in `~/cataly-lead`.
 - `cataly status stats --json` shows where an answer's time goes, per relay (`discord_answer`,
   `telegram_answer`, `slack_answer`): one read of the waiting answers, one lookup of the room an
   answer goes to, one part's post, and an answer stored to its first part's post stored. Nothing
@@ -25,6 +34,9 @@
 
 ### Internal
 
+- New tests: a new lead without `[cataly] cwd` works in `~/cataly-lead` (owner-only); a lead
+  started in the home folder resumes there without making that folder, and only a fresh one
+  moves; stream jobs run in the set folder, else the anchored session's, else the new default.
 - `docs/measurements.md` records the 0.2.12 baseline: the idle hub's own CPU and that of the
   programs it starts, store commits, real wake and answer latencies, the release binary by part
   and four build settings tried.
