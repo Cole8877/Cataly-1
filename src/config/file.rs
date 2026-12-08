@@ -500,7 +500,7 @@ mod tests {
         let out = set_key(text, "hub", "log_level", "debug");
         assert_eq!(
             out,
-            "# mine\n[hub]\nlog_level = \"debug\"\n\n[jobs.x]\nkind = \"once\"\n"
+            "# mine\n[hub]\nlog_level = \"debug\" # loud\n\n[jobs.x]\nkind = \"once\"\n"
         );
         let out = set_key(&out, "omp", "path", "/opt/omp \"x\"");
         assert!(
