@@ -1,6 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.2.12 (2026-12-08)
+
+### Upgrade notes
+
+- A fix-only release for 0.2.11: no setting, store schema or command changes, and a rollback to
+  0.2.11 needs nothing. OMP 19.4.8 is still the newest tested release.
 
 ### Fixes
 
