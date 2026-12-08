@@ -108,7 +108,10 @@
   `docs/changelog/`.
 - Helpers that were byte-identical copies are one: `enabled()` and `installed_omp()` of the
   contract tests, and `short()` of the voice crate.
-- CI's idle-memory step prints the hub's anonymous memory beside its resident memory.
+- CI's idle-memory step prints the hub's anonymous memory beside its resident memory and holds
+  the Linux targets to a limit for it (half again above the first figures: 3,140 kB on linux-x64,
+  3,488 kB on linux-arm64). `DESIGN.md` 2.3 names it as the figure to judge a change to what the
+  hub keeps by.
 - `docs/measurements.md` has the binary after each of those three changes, why the panel images
   were left as they are, and what removing AWS-LC from the voice build gives (2.1 MB) and waits on
   (a `dimpl` release).
