@@ -2494,4 +2494,40 @@ pub(crate) mod tests {
             assert_eq!(line(&low(cause), Language::English), en);
         }
     }
+
+    #[test]
+    fn the_hub_rests_only_with_the_lead_down_and_nothing_open() {
+        let down = |lead| People {
+            lead,
+            ..People::default()
+        };
+        assert!(down(LeadState::Asleep).resting());
+        assert!(down(LeadState::Stopped).resting());
+        for lead in [
+            LeadState::Working,
+            LeadState::Idle,
+            LeadState::Blocked,
+            LeadState::Error,
+            LeadState::Starting,
+            LeadState::Recovering,
+            LeadState::Held,
+            LeadState::Off,
+        ] {
+            assert!(!down(lead).resting(), "{lead:?}");
+        }
+        let mut live = down(LeadState::Asleep);
+        live.models.push("p/m".into());
+        assert!(!live.resting());
+        let mut open = down(LeadState::Asleep);
+        open.work.push(work::Line {
+            key: "k".into(),
+            run: "r".into(),
+            title: "t".into(),
+            status: ThreadStatus::Done,
+        });
+        assert!(!open.resting());
+        let mut unread = down(LeadState::Asleep);
+        unread.work_error = Some("unreadable".into());
+        assert!(!unread.resting());
+    }
 }
