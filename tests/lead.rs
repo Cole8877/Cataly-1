@@ -1187,6 +1187,33 @@ fn a_start_before_the_omp_probe_is_refused_without_holding_the_lead() {
     assert!(w.hub.stop().success());
 }
 
+/// If the first version probe expires before the test releases its gate, the next probe must
+/// still reach the fake and start the lead without a second release.
+#[test]
+fn a_timed_out_probe_does_not_gate_its_retry() {
+    let mut w = wrapped("", None);
+    let gate = w.wrap.join("probe-gate");
+    assert!(
+        Command::new("mkfifo")
+            .arg(&gate)
+            .status()
+            .unwrap()
+            .success()
+    );
+    w.hub.start();
+    w.hub.until(Duration::from_secs(20), || {
+        let s = w.hub.json(&["status", "--json"]);
+        (s["omp"]["retry"]["attempt"] == 2
+            && s["omp"]["error"]
+                .as_str()
+                .is_some_and(|e| e.contains("did not answer")))
+        .then_some(())
+    });
+    live(&w.hub, &Value::Null);
+    assert_eq!(w.starts("fresh").len(), 1);
+    assert!(w.hub.stop().success());
+}
+
 fn held(hub: &TestHub, limit: u64) -> Value {
     hub.until(Duration::from_secs(limit), || {
         let v = lead_view(hub);
