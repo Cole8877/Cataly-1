@@ -16,6 +16,12 @@
 - With `[ops] banner` or `thumbnail` set, the panel no longer reads and hashes both files (up to
   8 MiB each) every 30 seconds: it reads a file again only when it changed on disk. A replaced
   image still reaches the posted panel at the next pass.
+- Following pull requests (`github` and `pr` jobs) starts far fewer `gh` processes. Each tick asks
+  GitHub once which open pull requests changed (state, head, comments, reviews, review threads,
+  checks) and reads only those in full; before, every open one was read with six `gh api` calls on
+  every tick (192 calls and 32 s of CPU an hour on a hub following one or two). What is reported,
+  and when a change is first seen, is as before; an unchanged pull request is still read in full
+  every 30 minutes, and every one on each tick while that one call fails.
 
 ### Internal
 

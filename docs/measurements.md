@@ -938,3 +938,23 @@ build, alternating, with nothing else running.
 1,182,592 bytes off the binary. The p95 of 41 wakes is two or three samples and moves more between
 runs than between the builds. Not measured: macOS, arm64, the musl release build, CPU in a voice
 call (the voice crate keeps its own optimization level).
+
+# Following pull requests with one change probe a tick (2026-12-09)
+
+The owner's idle hub started `gh api` 192 times an hour for the pull requests it follows, 32 s of
+CPU (baseline above): six reads for each open pull request on every 3-minute tick. A tick now asks
+once which open pull requests changed and reads only those in full.
+
+`gh` starts of one tick of a `github` job with two open pull requests (`tests/owner.rs`, fake `gh`):
+
+| Tick | Before | After |
+| --- | ---: | ---: |
+| First read (the list, seven reads for each pull request) | 15 | 16 (and the probe) |
+| Nothing changed | 13 | 2 (the list and the probe) |
+| One of the two got a review | 13 | 8 (the list, the probe, six reads) |
+| The probe fails: this tick, then the ticks of the next hour | | 14, then 13 |
+
+At the owner's config (a tick every 3 minutes) an unchanged hour is 20 probe calls plus two full
+reads of each open pull request (the 30-minute backstop, 12 calls each), in place of 120 calls for
+each open pull request. The probe's query ran against GitHub's API for two real pull requests
+(one open with two check runs, one merged with twenty) and answered every field its digest uses.

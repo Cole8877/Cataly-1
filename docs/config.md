@@ -1175,6 +1175,12 @@ Events: `github.pr` (`repo`, `number`, `title`, `state`, `author`, `url`),
 Follows the PRs you add with `cataly pr follow`: new feedback from someone else, newly failed checks,
 pushes, merge, close and reopen. Keys: `gh`, `login`, `bots`, `emails` as for `github`.
 
+Each tick asks GitHub once (one `gh api graphql` call for all followed PRs) which open ones changed
+since they were last read: state, head, comments, reviews, review threads and the checks of the
+head. Only a changed PR is then read in full, with six `gh api` calls, and what is reported comes
+from that read alone. An unchanged PR is read in full every 30 minutes all the same, and when the
+one call fails every open PR is read in full on each tick, as before, for the next hour.
+
 Events: `pr.baseline` (`pr`, `title`, `state`), `pr.feedback` (`pr`, `author`, `what`, `excerpt`,
 `url`), `pr.check_failed` (`pr`, `check`, `conclusion`, `head`), `pr.pushed` (`pr`, `authors`,
 `count`, `old`, `new`, `rewritten`), `pr.merged` (`pr`, `commit`), `pr.closed` (`pr`),
