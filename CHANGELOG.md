@@ -39,6 +39,11 @@
 - Discord: a live message that is not the owner's moves its room's position without the
   Gateway's read loop waiting for that commit.
 
+### Fixes
+
+- When a headless work session is busy, a refused model change now tells the caller when to
+  retry. The request is not queued and does not change the current model.
+
 ## 0.2.12 (2026-12-08)
 
 ### Upgrade notes
