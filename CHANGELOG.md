@@ -22,6 +22,15 @@
   every tick (192 calls and 32 s of CPU an hour on a hub following one or two). What is reported,
   and when a change is first seen, is as before; an unchanged pull request is still read in full
   every 30 minutes, and every one on each tick while that one call fails.
+- Discord answers start sooner. Before its first part, an answer read the owner's message again to
+  see whether a thread had been started from it: one more round trip to Discord. That read is left
+  out when the Gateway already proves there is no thread: the message arrived live, no thread
+  event has named it, and the Gateway session has lost nothing since. On the owner's hub an
+  answer's first part is posted 463 ms after the answer is ready, where it was 889 ms (p50). After
+  a new Gateway session, for a message read from history or after a restart, and once any thread
+  event named the message, the read is made as before; where an answer goes is unchanged. A thread
+  started while the connection is dead without the hub knowing (at most until the next heartbeat,
+  about 41 s) is not seen: that answer is the reply in the channel, as when the read fails.
 
 ### Internal
 
@@ -30,14 +39,18 @@
   and four build settings tried.
 - New tests: the lane record 0.2.12 stored still reads, and one stored now reads in 0.2.12 after
   a rollback; the hub's first store maintenance pass prunes the store and removes the pruned
-  files; a reload gives a running job its new command and period; an unchanged tick's `gh` calls
-  for each open pull request are counted.
+  files; a reload gives a running job its new command and period; a tick's `gh` calls are counted
+  with its pull requests unchanged, with one changed and with the change probe failing.
 - `DESIGN.md` 2.3 states the idle memory check CI runs (a limit per target), in place of a
   comparison with `main` that was never built.
 - The event kind `config.cleaned`, which nothing has emitted since 0.2.10, is gone from the
   table of kinds; stored events of that kind still read.
 - Discord: a live message that is not the owner's moves its room's position without the
   Gateway's read loop waiting for that commit.
+- The size limits CI holds the release binaries to follow the figures `main` printed after the
+  smaller build, for the three targets that still had the 0.2.12 limits.
+- `docs/measurements.md` has the answer path on the owner's hub by stage, before and after the
+  source message's read was left out, and what one call to Discord's API costs from there.
 
 ## 0.2.12 (2026-12-08)
 
