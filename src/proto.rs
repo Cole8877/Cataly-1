@@ -434,6 +434,32 @@ pub(crate) struct Stats {
     /// Lane spawn to its kickoff confirmed in the session file.
     #[serde(default)]
     pub(crate) lane_start_latency: Option<LatencySummary>,
+    /// The Discord answer path by stage.
+    #[serde(default)]
+    pub(crate) discord_answer: AnswerStats,
+    /// The Telegram answer path by stage.
+    #[serde(default)]
+    pub(crate) telegram_answer: AnswerStats,
+    /// The Slack answer path by stage.
+    #[serde(default)]
+    pub(crate) slack_answer: AnswerStats,
+}
+
+/// One relay's answer path: each stage's samples, `null` before its first.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub(crate) struct AnswerStats {
+    /// One read of the waiting answers in the session file.
+    #[serde(default)]
+    pub(crate) read: Option<LatencySummary>,
+    /// One lookup of the room an answer goes to.
+    #[serde(default)]
+    pub(crate) room: Option<LatencySummary>,
+    /// One part's post: request sent to its confirming response.
+    #[serde(default)]
+    pub(crate) post: Option<LatencySummary>,
+    /// An answer stored to its first part's post stored.
+    #[serde(default)]
+    pub(crate) first_part: Option<LatencySummary>,
 }
 
 /// Parameters of the `<relay>.*` methods.

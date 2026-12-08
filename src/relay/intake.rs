@@ -49,6 +49,30 @@ pub(crate) struct Health {
     pub(crate) last_error: Option<String>,
 }
 
+/// Where an answer's time goes between its text being read and its first part posted (DESIGN 2.3).
+#[derive(Debug, Clone, Default)]
+pub(crate) struct AnswerLatency {
+    /// One read of the waiting answers in the session file.
+    pub(crate) read: Latency,
+    /// One lookup of the room an answer goes to.
+    pub(crate) room: Latency,
+    /// One part's post: request sent to its confirming response.
+    pub(crate) post: Latency,
+    /// An answer stored to its first part's post stored.
+    pub(crate) first_part: Latency,
+}
+
+impl AnswerLatency {
+    pub(crate) fn stats(&self) -> crate::proto::AnswerStats {
+        crate::proto::AnswerStats {
+            read: self.read.summary().map(Into::into),
+            room: self.room.summary().map(Into::into),
+            post: self.post.summary().map(Into::into),
+            first_part: self.first_part.summary().map(Into::into),
+        }
+    }
+}
+
 /// What the hub keeps of one relay's intake: health, the restart signal, the measurements and the
 /// part tries its stop waits for.
 #[derive(Default)]
@@ -62,6 +86,8 @@ pub(crate) struct Shared {
     pub(crate) catch_up_latency: Latency,
     /// Receive time minus the platform's message time (TELE-07).
     pub(crate) receive_lag: Latency,
+    /// The answer path by stage.
+    pub(crate) answer: AnswerLatency,
     /// Answers the lead gave with its tool, for the next handling round (DISC-OUT req. 21).
     answers: Mutex<VecDeque<LeadAnswer>>,
     /// Wakes the handling round for a new answer.

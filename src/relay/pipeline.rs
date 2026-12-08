@@ -19,7 +19,7 @@ use std::time::Instant;
 use tokio::sync::{Notify, RwLock, watch};
 
 use super::context::{self, Context};
-use super::intake::{LeadAnswer, Shared};
+use super::intake::{AnswerLatency, LeadAnswer, Shared};
 use super::stop::{self, Aim, Refusal};
 use super::{Inbound, PartOutcome, Relay};
 use crate::config::Config;
@@ -306,6 +306,11 @@ pub(crate) struct Pipeline<R: Relay, T: Runtime> {
     tries: Arc<RwLock<()>>,
     /// Relay frame read to OMP `agent_start` (DESIGN 2.3, wake end to end).
     pub(crate) wake_latency: Latency,
+    /// The answer path by stage.
+    answer_latency: AnswerLatency,
+    /// When each answer being posted was handed to the store, by source, until its first part
+    /// is out.
+    stored: Mutex<HashMap<String, Instant>>,
 }
 
 /// What a relay's pipeline needs from the hub besides the relay itself.
@@ -342,6 +347,8 @@ impl<R: Relay, T: Runtime> Pipeline<R, T> {
             live: Mutex::default(),
             wake: Mutex::new(None),
             wake_latency: shared.wake_latency.clone(),
+            answer_latency: shared.answer.clone(),
+            stored: Mutex::default(),
             stop: parts.stop,
             tries: Arc::clone(&shared.tries),
         }
@@ -1510,6 +1517,7 @@ impl<R: Relay, T: Runtime> Pipeline<R, T> {
                     .chain(later.as_ref())
                     .map(|h| Self::tag(&h.room, &h.message))
                     .collect();
+                let reading = Instant::now();
                 let mut replies = transcript::read_replies(
                     file.clone(),
                     tags,
@@ -1519,6 +1527,7 @@ impl<R: Relay, T: Runtime> Pipeline<R, T> {
                 )
                 .await
                 .map_err(|e| e.to_string())?;
+                self.answer_latency.read.record(reading.elapsed());
                 self.archived_replies(
                     &file,
                     waiting.iter().copied().chain(later.as_ref()),
@@ -1619,6 +1628,10 @@ impl<R: Relay, T: Runtime> Pipeline<R, T> {
             .collect();
         keep_only(&self.stuck, &still);
         self.targets
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .retain(|m, _| still.contains(m.as_str()));
+        self.stored
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .retain(|m, _| still.contains(m.as_str()));
@@ -1810,6 +1823,7 @@ impl<R: Relay, T: Runtime> Pipeline<R, T> {
             .enumerate()
             .map(|(i, p)| (self.relay.nonce(&h.room, &h.message, i), p))
             .collect();
+        self.stored_now(&h.message);
         self.store
             .relay(RelayWrite::Outbox {
                 relay: R::NAME.into(),
@@ -2022,6 +2036,7 @@ impl<R: Relay, T: Runtime> Pipeline<R, T> {
                         .enumerate()
                         .map(|(i, p)| (self.relay.nonce(&h.room, &h.message, i), p))
                         .collect();
+                    self.stored_now(&h.message);
                     self.store
                         .relay(RelayWrite::Outbox {
                             relay: R::NAME.into(),
@@ -2242,7 +2257,10 @@ impl<R: Relay, T: Runtime> Pipeline<R, T> {
         let lookup = self.lookup(source);
         let mut state = lookup.lock().await;
         if !state.settled {
-            match self.relay.answer_room(room, source).await {
+            let looking = Instant::now();
+            let found = self.relay.answer_room(room, source).await;
+            self.answer_latency.room.record(looking.elapsed());
+            match found {
                 Ok(found) => {
                     state.settled = true;
                     state.room = found;
@@ -2305,6 +2323,29 @@ impl<R: Relay, T: Runtime> Pipeline<R, T> {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .insert(source.to_string(), target.clone());
+    }
+
+    /// Starts the clock of an answer about to be stored.
+    fn stored_now(&self, source: &str) {
+        self.stored
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(source.to_string(), Instant::now());
+    }
+
+    /// Stops the clock of the answer of `source` once the post of its first part is stored.
+    fn first_part_stored(&self, source: &str, part: &PartRow) {
+        if part.turn != 0 || part.idx != 0 {
+            return;
+        }
+        let stored = self
+            .stored
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(source);
+        if let Some(at) = stored {
+            self.answer_latency.first_part.record(at.elapsed());
+        }
     }
 
     /// Posts `part` in `room`, with the files it carries (EVR req. 68).
@@ -2371,7 +2412,11 @@ impl<R: Relay, T: Runtime> Pipeline<R, T> {
                 .relay(state(true))
                 .await
                 .map_err(|e| e.to_string())?;
+            let posting = Instant::now();
             let outcome = self.send(room, reply_to, part).await;
+            if matches!(outcome, PartOutcome::Posted { .. }) {
+                self.answer_latency.post.record(posting.elapsed());
+            }
             if !part.uncertain
                 && matches!(
                     outcome,
@@ -2510,6 +2555,7 @@ impl<R: Relay, T: Runtime> Pipeline<R, T> {
                         })
                         .await
                         .map_err(|e| e.to_string())?;
+                    self.first_part_stored(source, part);
                     if answers
                         && !source.ends_with(RESTART_RESULT_SUFFIX)
                         && !unresolved

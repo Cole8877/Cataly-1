@@ -238,6 +238,9 @@ impl Hub {
             slack_wake_latency: self.slack.wake_latency.summary().map(Into::into),
             slack_catch_up_latency: self.slack.catch_up_latency.summary().map(Into::into),
             lane_start_latency: self.lanes.start_latency.summary().map(Into::into),
+            discord_answer: self.discord.answer.stats(),
+            telegram_answer: self.telegram.answer.stats(),
+            slack_answer: self.slack.answer.stats(),
         }
     }
 

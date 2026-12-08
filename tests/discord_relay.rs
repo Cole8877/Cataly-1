@@ -263,6 +263,15 @@ fn owner_message_is_answered_in_linked_parts() {
             && asked[0].contains("> hello lead")
     );
     assert_eq!(reactions(&fake, source), REPLACED);
+    // The answer path is measured by stage: one room lookup for the request, one post per part,
+    // and the stored answer's wait for its first part.
+    let stats = hub.json(&["status", "stats", "--json"]);
+    let answer = &stats["discord_answer"];
+    assert!(answer["read"]["count"].is_u64(), "{stats}");
+    assert_eq!(answer["room"]["count"], 1, "{stats}");
+    assert_eq!(answer["post"]["count"], 2, "{stats}");
+    assert_eq!(answer["first_part"]["count"], 1, "{stats}");
+    eprintln!("MEASURE discord_answer={answer}");
     // Typing showed while the turn ran and is not renewed once it ended.
     let typed = fake.calls("POST", &typing).len();
     assert!(typed >= 1, "typing showed");
