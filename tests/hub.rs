@@ -125,7 +125,12 @@ fn status_stats_and_usage_errors() {
         hub.cli(&["status"]);
     }
     let figures = hub.json(&["status", "stats", "--json"]);
-    assert!(figures["rss_bytes"].as_u64().unwrap() > 0);
+    let resident = figures["rss_bytes"].as_u64().unwrap();
+    assert!(resident > 0);
+    if cfg!(target_os = "linux") {
+        let anon = figures["anon_bytes"].as_u64().unwrap();
+        assert!(anon > 0 && anon < resident, "{anon} of {resident}");
+    }
     assert!(figures["control_latency"]["count"].as_u64().unwrap() >= 5);
     assert!(figures["store_commit_latency"]["count"].as_u64().unwrap() >= 1);
     let usage = hub.cli(&["job", "run"]);

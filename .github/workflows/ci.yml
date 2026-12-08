@@ -234,6 +234,9 @@ jobs:
           sleep 10
           kb=$(ps -o rss= -p "$P" | tr -d ' ')
           echo "hub idle resident memory kB: $kb (limit ${{ matrix.max_idle_kb }})"
+          # The hub's own data, without the pages of the program file (Linux tells them apart).
+          anon=$(awk '/^RssAnon:/ {print $2}' "/proc/$P/status" 2> /dev/null || true)
+          echo "hub idle anonymous memory kB: ${anon:-not told by this OS}"
           kill -TERM "$P"
           wait "$P"
           [ "$kb" -le ${{ matrix.max_idle_kb }} ] || { echo "::error::the idle hub's memory grew past its limit"; exit 1; }

@@ -214,6 +214,7 @@ impl Hub {
         let (lane_turns, lane_spend) = self.lanes.kept();
         Stats {
             rss_bytes: host::self_rss().await.ok(),
+            anon_bytes: host::self_anon(),
             tasks: u64::try_from(
                 tokio::runtime::Handle::current()
                     .metrics()

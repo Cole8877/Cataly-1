@@ -1002,10 +1002,11 @@ fn mib(bytes: u64) -> String {
 }
 
 fn print_stats(s: &Stats) {
-    out::line(&format!(
-        "hub memory      {}",
-        s.rss_bytes.map_or_else(|| "unavailable".into(), mib)
-    ));
+    let mut memory = s.rss_bytes.map_or_else(|| "unavailable".into(), mib);
+    if let Some(anon) = s.anon_bytes {
+        let _ = write!(memory, ", {} of it its own data", mib(anon));
+    }
+    out::line(&format!("hub memory      {memory}"));
     if let Some(m) = &s.host_memory {
         let mut line = format!(
             "host memory     {} available of {}",
