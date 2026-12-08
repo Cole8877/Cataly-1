@@ -1957,48 +1957,6 @@ fn typing_ends_with_the_turn() {
     assert!(hub.stop().success());
 }
 
-/// A request 0.2.10 marked with 👀 (its seen mark recorded before this version first started)
-/// loses the 👀 with the ⏳ once it is answered; a request marked now gets no such call.
-#[test]
-fn an_answer_takes_off_the_eyes_mark_of_0_2_10() {
-    let fake = FakeDiscord::start();
-    let mut hub = relay_hub(&fake, &[], "");
-    hub.start();
-    ready(&hub);
-    assert!(hub.stop().success());
-    let old = "800000000000000353";
-    rusqlite::Connection::open(hub.state().join("cataly.db"))
-        .unwrap()
-        .execute(
-            "INSERT INTO read_marks (relay, room, message, at_ms) VALUES ('discord', ?1, ?2, 1)",
-            [CH, old],
-        )
-        .unwrap();
-    hub.start();
-    ready(&hub);
-    fake.say(FakeDiscord::message(
-        CH,
-        800_000_000_000_000_353,
-        OWNER,
-        "an old request",
-    ));
-    let eyes = format!("/channels/{CH}/messages/{old}/reactions/%F0%9F%91%80/@me");
-    fake.wait(WAIT, |f| {
-        (f.calls("DELETE", &eyes).len() == 1).then_some(())
-    });
-    assert_eq!(reactions(&fake, old), ["PUT ✅", "DELETE ⏳", "DELETE ?"]);
-    let new = "800000000000000354";
-    fake.say(FakeDiscord::message(
-        CH,
-        800_000_000_000_000_354,
-        OWNER,
-        "a new request",
-    ));
-    fake.wait(WAIT, |f| (reactions(f, new) == REPLACED).then_some(()));
-    assert!(hub.stop().success());
-    assert_eq!(reactions(&fake, new), REPLACED);
-}
-
 /// Waits until the process `pid` has ended (a zombie counts as ended).
 fn gone(hub: &TestHub, pid: &str) {
     hub.until(WAIT, || {

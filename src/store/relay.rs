@@ -1386,22 +1386,6 @@ impl Reads {
         )
     }
 
-    /// Whether `message`'s seen mark was recorded before `ms`.
-    pub(crate) fn read_marked_before(
-        &self,
-        relay: &str,
-        room: &str,
-        message: &str,
-        ms: i64,
-    ) -> rusqlite::Result<bool> {
-        self.0.query_row(
-            "SELECT EXISTS (SELECT 1 FROM read_marks \
-             WHERE relay = ?1 AND room = ?2 AND message = ?3 AND at_ms < ?4)",
-            params![relay, room, message, ms],
-            |r| r.get(0),
-        )
-    }
-
     /// Hand-offs whose answer was posted since `since_ms` and whose done mark is not recorded. The
     /// answer is posted once its own parts are, whatever later turn still waits to follow it.
     pub(crate) fn done_owed(

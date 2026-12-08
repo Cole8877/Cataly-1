@@ -17,7 +17,7 @@ use super::questions::Cards;
 use super::tap::{DISPATCHES, Seen, Tap};
 use super::threadless::Threadless;
 use super::types::{self, Gate};
-use super::{DONE, Rest, RestError, SEEN, SEEN_BEFORE, Snowflake, nonce};
+use super::{DONE, Rest, RestError, SEEN, Snowflake, nonce};
 use crate::config::{Config, DiscordSettings, Language};
 use crate::host::lead::{Events, Lead};
 use crate::host::{Runtime, SessionEvent, Status};
@@ -80,16 +80,9 @@ pub(crate) struct DiscordRelay {
     pub(crate) follow_threads: bool,
     /// The requests the Gateway alone proves threadless: for those the lookup reads nothing.
     pub(crate) threadless: Arc<Threadless>,
-    /// Read for when a request's seen mark was recorded.
-    pub(crate) store: Store,
-    /// Seen marks recorded before this time were 0.2.10's 👀, taken off with the ⏳.
-    pub(crate) eyes_until_ms: i64,
     /// The owner's language for the note naming files left out of a post (DESIGN 12.2 A19).
     pub(crate) language: crate::config::Language,
 }
-
-/// The meta key holding when a hub first marked requests with ⏳ rather than 0.2.10's 👀.
-const HOURGLASS_SINCE: &str = "discord_hourglass_since_ms";
 
 fn id(text: &str) -> Result<Snowflake, String> {
     Snowflake::parse(text).ok_or_else(|| format!("'{text}' is not a Discord ID"))
@@ -189,8 +182,7 @@ impl Relay for DiscordRelay {
             .map_err(|e| e.to_string())
     }
 
-    /// Add ✅ before removing ⏳ so the request always has a mark. A request 0.2.10 marked loses its
-    /// 👀 too.
+    /// Add ✅ before removing ⏳ so the request always has a mark.
     async fn done(&self, room: &str, message: &str) -> Result<(), String> {
         let (channel, message_id) = (id(room)?, id(message)?);
         self.rest
@@ -204,18 +196,6 @@ impl Relay for DiscordRelay {
             .unreact(channel, message_id, SEEN)
             .await
             .map_err(|e| format!("the seen mark was not removed: {e}"))?;
-        let (room, message, until) = (room.to_string(), message.to_string(), self.eyes_until_ms);
-        let eyes = self
-            .store
-            .read(move |r| r.read_marked_before(NAME, &room, &message, until))
-            .await
-            .map_err(|e| e.to_string())?;
-        if eyes {
-            self.rest
-                .unreact(channel, message_id, SEEN_BEFORE)
-                .await
-                .map_err(|e| format!("0.2.10's seen mark was not removed: {e}"))?;
-        }
         Ok(())
     }
 
@@ -482,27 +462,6 @@ fn str_field<'a>(v: &'a Value, key: &str) -> Option<&'a str> {
     v.get(key).and_then(Value::as_str)
 }
 
-/// When a hub first marked requests with ⏳, written on that first start and kept: a request whose
-/// seen mark was recorded before it carries 0.2.10's 👀.
-async fn hourglass_since(store: &Store) -> Result<i64, String> {
-    let kept = store
-        .read(|r| r.meta(HOURGLASS_SINCE))
-        .await
-        .map_err(|e| e.to_string())?;
-    if let Some(ms) = kept.and_then(|v| v.parse().ok()) {
-        return Ok(ms);
-    }
-    let now = now_ms();
-    store
-        .lead(crate::store::lead::LeadWrite::Meta {
-            key: HOURGLASS_SINCE.into(),
-            value: now.to_string(),
-        })
-        .await
-        .map_err(|e| e.to_string())?;
-    Ok(now)
-}
-
 impl<T: Runtime> Intake<T> {
     /// Start-up checks (DISC-IN req. 1-3, 5, 11; DISC-OUT req. 85) and the first-run baseline.
     async fn start(
@@ -531,7 +490,6 @@ impl<T: Runtime> Intake<T> {
                 "intake state belongs to bot {account} and owner {was}; `cataly discord reset` starts afresh"
             )));
         }
-        let eyes_until_ms = hourglass_since(&env.store).await.map_err(Stop::Retry)?;
         let (scope, unreadable) = listed(&rest, &settings.channels).await?;
         let gateway_url = if settings.api_base.is_some() {
             let url = rest
@@ -551,8 +509,6 @@ impl<T: Runtime> Intake<T> {
                 checks: config.outgoing.clone(),
                 follow_threads: settings.follow_threads,
                 threadless: Arc::clone(&threadless),
-                store: env.store.clone(),
-                eyes_until_ms,
                 language: config.hub.language,
             }),
             crate::relay::pipeline::Parts {
