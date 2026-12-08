@@ -30,6 +30,8 @@
   comparison with `main` that was never built.
 - The event kind `config.cleaned`, which nothing has emitted since 0.2.10, is gone from the
   table of kinds; stored events of that kind still read.
+- Discord: a live message that is not the owner's moves its room's position without the
+  Gateway's read loop waiting for that commit.
 
 ## 0.2.12 (2026-12-08)
 
