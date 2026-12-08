@@ -590,6 +590,31 @@ pub(crate) mod tests {
         assert!(wal <= 1024 * 1024, "retained WAL: {wal}");
     }
 
+    /// The bundled SQLite is built without the parts the store never uses (`.cargo/config.toml`).
+    #[tokio::test]
+    async fn sqlite_is_built_without_the_unused_parts() {
+        let (store, _h, _dir) = open_temp("store-options");
+        let options = store
+            .read(|r| {
+                r.0.prepare("PRAGMA compile_options")?
+                    .query_map([], |row| row.get::<_, String>(0))?
+                    .collect::<Result<Vec<_>, _>>()
+            })
+            .await
+            .unwrap();
+        let unused: Vec<&String> = options
+            .iter()
+            .filter(|o| {
+                ["FTS3", "FTS5", "RTREE", "SOUNDEX", "DBSTAT", "STAT4"]
+                    .iter()
+                    .any(|part| o.contains(part))
+            })
+            .collect();
+        assert!(unused.is_empty(), "{unused:?}");
+        // Still there: the options every build of the store relies on.
+        assert!(options.contains(&"THREADSAFE=1".to_string()), "{options:?}");
+    }
+
     #[tokio::test]
     async fn batched_writes_and_reads() {
         let (store, _h, _dir) = open_temp("store-batch");

@@ -1286,13 +1286,18 @@ impl<T: Runtime> Intake<T> {
                 if read_at.is_some() && self.scope().catching_up.contains_key(&room) {
                     return true;
                 }
-                let _ = self
-                    .write(RelayWrite::Pass {
-                        relay: NAME.into(),
-                        room: room.to_string(),
-                        seq: message.seq(),
-                    })
-                    .await;
+                let pass = RelayWrite::Pass {
+                    relay: NAME.into(),
+                    room: room.to_string(),
+                    seq: message.seq(),
+                };
+                if read_at.is_some() {
+                    // Live, and nothing waits on it: the position is queued in order behind the
+                    // writes before it, and the Gateway's read loop does not wait for its commit.
+                    let _ = self.store.relay_queued(pass).await;
+                } else {
+                    let _ = self.write(pass).await;
+                }
             }
             Gate::NoContent => {
                 let reason = "an owner message arrived without text: enable Message Content Intent"

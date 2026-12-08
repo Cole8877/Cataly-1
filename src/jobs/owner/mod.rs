@@ -11,6 +11,7 @@ mod github;
 pub(crate) mod health;
 mod items;
 pub(crate) mod pr;
+mod pr_probe;
 pub(crate) mod pressure;
 pub(crate) mod quota;
 

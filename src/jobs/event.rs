@@ -38,8 +38,6 @@ pub(crate) enum EventKind {
     HubStalled,
     ConfigInvalid,
     ConfigValid,
-    /// The hub removed obsolete lines from the config file at start and kept the original.
-    ConfigCleaned,
     RunDone,
     RunSkipped,
     RunBroken,
@@ -129,7 +127,7 @@ type KindRow = (
     &'static str,
 );
 
-const KINDS: [KindRow; 68] = [
+const KINDS: [KindRow; 67] = [
     (
         EventKind::HubStarted,
         "hub.started",
@@ -165,12 +163,6 @@ const KINDS: [KindRow; 68] = [
         "config.valid",
         &[],
         "config valid again and applied",
-    ),
-    (
-        EventKind::ConfigCleaned,
-        "config.cleaned",
-        &["removed", "backup"],
-        "removed the obsolete {removed} from the config; the original is kept at {backup}",
     ),
     (
         EventKind::RunDone,

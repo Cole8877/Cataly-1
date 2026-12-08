@@ -59,6 +59,35 @@ pub(crate) struct Image {
     pub(crate) mime: &'static str,
     /// The owner's file this came from; `None` for the embedded artwork.
     pub(crate) file: Option<PathBuf>,
+    /// See [`Image::digest`]; worked out once, when the image is read.
+    digest: String,
+}
+
+/// What the files `[ops]` names are on disk, without reading them: each one's device, inode,
+/// length and modification time. An unchanged pair is not read again.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Stamp([Option<(PathBuf, Option<[u64; 5]>)>; 2]);
+
+impl Stamp {
+    pub(crate) fn of(settings: &OpsSettings) -> Self {
+        use std::os::unix::fs::MetadataExt;
+        let one = |file: &Option<PathBuf>| {
+            let file = file.as_deref()?;
+            let found = expand(file)
+                .and_then(|path| std::fs::metadata(path).ok())
+                .map(|m| {
+                    [
+                        m.dev(),
+                        m.ino(),
+                        m.len(),
+                        m.mtime().cast_unsigned(),
+                        m.mtime_nsec().cast_unsigned(),
+                    ]
+                });
+            Some((file.to_path_buf(), found))
+        };
+        Self([one(&settings.banner), one(&settings.thumbnail)])
+    }
 }
 
 /// The panel's banner and the alerts' thumbnail.
@@ -107,18 +136,15 @@ impl Image {
     /// What this image is, by name and bytes: empty for the embedded artwork, so a message that
     /// shows it never counts as changed and an unset key never uploads anything again.
     pub(crate) fn digest(&self) -> String {
-        if self.file.is_none() {
-            return String::new();
-        }
-        let mut text = String::new();
-        let _ = writeln!(
-            text,
-            "{} {}",
-            self.name,
-            crate::config::sha256_hex(&self.bytes)
-        );
-        crate::config::sha256_hex(text.as_bytes())
+        self.digest.clone()
     }
+}
+
+/// The digest of an owner's image, by its attachment name and bytes.
+fn digest_of(name: &str, bytes: &[u8]) -> String {
+    let mut text = String::new();
+    let _ = writeln!(text, "{name} {}", crate::config::sha256_hex(bytes));
+    crate::config::sha256_hex(text.as_bytes())
 }
 
 /// What `cataly config check` says about the images `[ops]` names: each file it cannot use and the
@@ -134,6 +160,7 @@ fn embedded(name: &'static str, bytes: &'static [u8]) -> Image {
         bytes: Cow::Borrowed(bytes),
         mime: "image/jpeg",
         file: None,
+        digest: String::new(),
     }
 }
 
@@ -150,12 +177,16 @@ fn image(
         return embedded(embedded_name, embedded_bytes);
     };
     match read(file) {
-        Ok((format, bytes)) => Image {
-            name: format!("{stem}.{}", format.ext()),
-            bytes: Cow::Owned(bytes),
-            mime: format.mime(),
-            file: Some(file.to_path_buf()),
-        },
+        Ok((format, bytes)) => {
+            let name = format!("{stem}.{}", format.ext());
+            Image {
+                digest: digest_of(&name, &bytes),
+                name,
+                bytes: Cow::Owned(bytes),
+                mime: format.mime(),
+                file: Some(file.to_path_buf()),
+            }
+        }
         Err(why) => {
             complaints.push(format!(
                 "[ops] {key} {}: {why}; the embedded image is used",

@@ -14,6 +14,16 @@ use std::time::Duration;
 
 use support::{TestHub, probe};
 
+fn now_ms() -> i64 {
+    i64::try_from(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_millis(),
+    )
+    .unwrap()
+}
+
 /// `job run` is one dry tick; the condition rules apply to dry state the same way as live.
 #[test]
 fn condition_job_fires_on_change_to_success() {
@@ -270,5 +280,49 @@ fn timed_job_runs_and_late_one_shot_is_skipped() {
         .call("job.enable", serde_json::json!({"name": "soon"}))
         .unwrap_err();
     assert!(refused.contains("already consumed"), "{refused}");
+    hub.stop();
+}
+
+/// A reload changes a running job in place: a changed period starts its schedule afresh, so the
+/// job runs at once, and with its new command. A reload that changes nothing leaves the schedule.
+#[test]
+fn a_reload_gives_a_running_job_its_new_command_and_period() {
+    let mut hub = TestHub::new("");
+    let (before, after) = (hub.root.join("before"), hub.root.join("after"));
+    std::fs::write(&before, "one").unwrap();
+    std::fs::write(&after, "another").unwrap();
+    let job = |file: &std::path::Path, every: &str| {
+        format!(
+            "[jobs.feed]\nkind = \"probe\"\nevery = \"{every}\"\nargv = {}\ncwd = \"/\"\nfire = \"every\"\n",
+            serde_json::json!(["cat", file])
+        )
+    };
+    let bodies = |hub: &TestHub, count: usize| {
+        hub.until(Duration::from_secs(10), || {
+            let bodies: Vec<String> = hub
+                .events()
+                .iter()
+                .filter(|e| e["kind"] == "probe.fired" && e["job"] == "feed")
+                .map(|e| e["body"].as_str().unwrap().to_string())
+                .collect();
+            (bodies.len() == count).then_some(bodies)
+        })
+    };
+    hub.write_config(&job(&before, "1h"));
+    hub.start();
+    assert_eq!(bodies(&hub, 1), ["one"]);
+    assert_eq!(hub.job("feed")["trigger"], "probe every 3600s");
+    // The finished run sets the next one a period ahead.
+    let due = hub.until(Duration::from_secs(10), || {
+        let due = hub.job("feed")["next_due_ms"].as_i64()?;
+        (due > now_ms() + 3_000_000).then_some(due)
+    });
+    assert!(hub.cli(&["config", "reload"]).status.success());
+    assert_eq!(hub.job("feed")["next_due_ms"], due, "an unchanged job");
+
+    hub.write_config(&job(&after, "30m"));
+    assert!(hub.cli(&["config", "reload"]).status.success());
+    assert_eq!(hub.job("feed")["trigger"], "probe every 1800s");
+    assert_eq!(bodies(&hub, 2), ["one", "another"]);
     hub.stop();
 }

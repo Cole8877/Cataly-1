@@ -799,3 +799,162 @@ board record version after the hour (the create stores two: pending, then posted
 | --- | ---: | ---: | --- |
 | Parent `36e5a2e7` (edit on any change, once a minute) | 61 | 59 | every minute from 1 to 59 |
 | Gist check (numbers alone wait 15 min) | 6 | 4 | 15, 20 (the count), 35, 50 |
+
+# 0.2.12 baseline before the optimization work (2026-12-08)
+
+Machine: Linux 7.0.0 x86_64, 16 cores, local NVMe disk. Every later change in this work is
+compared with these figures on the same machine.
+
+## The owner's hub while idle (0.2.12 release binary, up 5 h 33 min, Cataly asleep)
+
+Read from `/proc/<pid>/{stat,io,smaps_rollup,task/*/status}` every 10 s for 10 minutes, from the
+hub's children every 50 ms for 15 minutes (each direct child's CPU with its reaped descendants at
+last sight, so a lower bound), and from `cataly status stats`. Config: Discord, voice on, one
+remote worker, six owner jobs (`github` every 3 min, `quota`, `health`, `pressure`, `backup` and
+an `items` job every 30 min), one stream job.
+
+| Measure | Result |
+| --- | --- |
+| Resident memory | 17.9-18.2 MB: 4.5-4.8 MB anonymous, 13.3 MB file-backed pages of the binary |
+| Threads | 6-8 |
+| The hub's own CPU | 0.46 s in 10 min: 0.08 % of one core, 2.8 s an hour (0.10 % over the whole uptime) |
+| CPU of the programs the hub starts | 12.8 s in 10 min and 20.6 s in 15 min: 77-82 s an hour (35.8 s an hour over the whole uptime) |
+| Voluntary context switches | 6.4-6.7 a second |
+| Store commits | 847 in 5.4 h, about 157 an hour; p50 17.6 ms, p99 26.3 ms |
+| Bytes written | 4-12 MB an hour |
+| WAL file | 3.0 MB beside a 1.8 MB database |
+| Control request | p50 0.96 ms |
+
+The programs the hub started in those 15 minutes:
+
+| Command | Starts | CPU | Per hour |
+| --- | ---: | ---: | --- |
+| `gh api` for a followed pull request (six for each open one, each tick) | 48 | 8.00 s | 192 starts, 32 s |
+| `omp usage --json` (the `quota` job and the ops panel, 5 min cache) | 3 | 5.15 s | 12 starts, 20.6 s |
+| `gh api /notifications` | 4 | 0.72 s | 16 starts, 2.9 s |
+| `gh pr list` | 4 | 0.71 s | 16 starts, 2.8 s |
+| `ssh` (worker check) | 2 | 0.29 s | 8 starts, 1.2 s |
+| The owner's stream job (a shell loop, running throughout) | 1 | 5.74 s | 23 s |
+
+Two copies of the store taken four idle minutes apart differ only in each ticked job's `jobs` row
+and its `job_memory` `_tick` entry: the idle commits are the owner jobs' ticks. At the default
+periods that is 126 an hour (`pressure` 60, `health` 30, `github` 20, `quota` 12, `backup` 2,
+`items` 2).
+
+## Latencies in the owner's store (2026-12-01 to 2026-12-08)
+
+From a copy of the store: `deliveries.confirmed_ms - sent_ms` and `outbox_parts.updated_ms -
+created_ms` of first parts.
+
+| Measure | Result | Samples |
+| --- | --- | ---: |
+| Wake of Cataly: prompt written to its entry found in the session file | p50 55 ms, p90 499 ms, max 2.4 s | 112 |
+| A message joining a running turn: written to found (OMP takes it at the turn's end) | p50 26 s, p90 405 s | 40 |
+| An answer's first part: stored to its post stored | p50 834 ms, p90 1,258 ms, max 3.1 s | 114 |
+
+One request to Discord's REST API from this machine (`curl`, five runs): 53-62 ms on a new
+connection (DNS 6-7 ms, TCP at 10-12 ms, TLS at 40-49 ms), 9.9 ms for a second request on the same
+connection. The hub opens a new connection for every REST call.
+
+The answer path is now measured by stage (`discord_answer`, `telegram_answer` and `slack_answer`
+in `cataly status stats --json`: `read`, `room`, `post`, `first_part`). Against the fake Discord
+(loopback, no TLS; `owner_message_is_answered_in_linked_parts`, debug build): `first_part` 29.8 ms
+with `post` p50 1.1 ms, `room` 1.9 ms and `read` p50 0.24 ms, so about 27 ms of it is the store's
+part (three commits and their reads).
+
+## The release binary by part
+
+`cargo build --release --features voice` of `v0.2.12` on this machine (glibc; the release's musl
+binary is 23,880,504 bytes), unstripped for `nm --size-sort`, then stripped: 23,528,312 bytes.
+
+| Part | Bytes |
+| --- | ---: |
+| `.text` | 18,069,736 |
+| `.eh_frame` and `.gcc_except_table` (unwinding) | 2,138,336 |
+| `.rodata` | 2,081,445 |
+| Cataly's own code (28 % of the symbols): relay 1.16 MB, hub 0.75, lanes 0.70, cli 0.54, host 0.54, jobs 0.47, worker 0.33 | 5,316,530 |
+| `aws-lc` (C; through `dimpl`'s `rcgen` feature under `str0m-rust-crypto`) | 1,489,825 |
+| tokio | 1,032,729 |
+| SQLite (C), of which FTS 265,608 | about 1,040,000 |
+| openmls | 805,904 |
+| str0m | 660,268 |
+| combine (str0m's SDP parser) | 608,620 |
+| serde_json | 445,443 |
+| dimpl | 416,321 |
+| rustls | 358,035 |
+| cataly-voice | 333,412 |
+| Embedded files (four images, the extension, migrations, instructions) | 369,679 |
+
+In Cataly's own code, `Store::read` is compiled once per call site (1,104 symbols, 352,699
+bytes), the relay pipeline once per relay (538,917 bytes for Discord, Telegram and Slack
+together), and `Supervisor::spawn` 22 times (97,890 bytes). The voice build links 256 crates (88
+without voice), 22 of them in two versions: the RustCrypto crates, one generation under `davey`
+and `openmls`, the other under `dimpl`.
+
+## Build settings tried (same source, `--features voice`, stripped)
+
+Idle memory as CI measures it (empty config, 10 s after `status` answers); `cataly status` over 200
+calls.
+
+| Build | Bytes | Change | Idle resident memory | `status` p50 |
+| --- | ---: | ---: | --- | --- |
+| 0.2.12 as released | 23,528,312 | | 15.8-16.3 MB (three runs) | 2.7-3.4 ms |
+| SQLite without FTS3, FTS5, RTREE, SOUNDEX, DBSTAT and STAT4 (`LIBSQLITE3_FLAGS`) | 22,988,440 | -539,872 | 15.4 MB | 2.5 ms |
+| `opt-level = "z"` for the `cataly` package (released: `"s"`) | 22,345,720 | -1,182,592 | 15.4 MB | 2.6 ms |
+| `opt-level = "s"` for 20 crates of the voice build off its audio path | 22,368,632 | -1,159,680 | 17.4 MB (one run) | 2.6 ms |
+| `opt-level = "s"` for tokio, serde_json, rustls, hyper and seven more | 23,145,720 | -382,592 | 15.9 MB | 2.6 ms |
+| All four together | 20,326,168 | -3,202,144 | 16.4-16.8 MB (three runs) | 2.4-3.6 ms |
+
+The four add up (3,264,736 bytes apart, 3,202,144 together). A smaller binary did not lower the
+idle resident memory: most of it is pages of the binary the kernel maps around each touched one.
+Not measured here: wake latency, CPU during a voice call, macOS, arm64 and the musl release build.
+
+## What following pull requests costs in `gh` calls
+
+`an_unchanged_tick_spends_a_fixed_number_of_gh_calls_per_open_pr` (`tests/owner.rs`, fake `gh`):
+an unchanged tick with two open pull requests starts `gh` 13 times, one for the list and six for
+each pull request.
+
+# Smaller release binary: SQLite's unused parts and `opt-level = "z"` (2026-12-09)
+
+Same machine as the baseline above. `cargo build --release`, stripped by the profile.
+
+| Build | 0.2.12 | SQLite without its unused parts, `cataly` at `opt-level = "z"` | Change |
+| --- | ---: | ---: | ---: |
+| With voice | 23,528,312 | 21,827,096 | -1,701,216 (-7.2 %) |
+| Without voice | not built here (CI printed 14,868,848) | 13,160,600 | |
+
+`opt-level = "z"` against `"s"`, both with the SQLite change: `discord_requests_against_stock_omp`
+(`tests/contract_discord.rs`, stock OMP 19.1.1, the fake model, 41 wakes a run), seven runs of each
+build, alternating, with nothing else running.
+
+| Measure, median of the seven runs' figures (lowest to highest run) | `"s"` | `"z"` | Target |
+| --- | --- | --- | --- |
+| Wake end to end, p50 (`discord_wake_latency`) | 11.7 ms (11.2-12.7) | 12.6 ms (11.5-14.2) | ≤ 150 ms |
+| Wake end to end, p95 | 34.7 ms (31.3-62.3) | 39.1 ms (30.3-53.9) | ≤ 300 ms |
+| Wake, hub part, p50 (`wake_latency`) | 2.8 ms (2.6-3.1) | 3.0 ms (2.6-3.3) | ≤ 5 ms |
+
+`"z"` costs about 0.2 ms of the hub's part of a wake and about 1 ms end to end, and takes
+1,182,592 bytes off the binary. The p95 of 41 wakes is two or three samples and moves more between
+runs than between the builds. Not measured: macOS, arm64, the musl release build, CPU in a voice
+call (the voice crate keeps its own optimization level).
+
+# Following pull requests with one change probe a tick (2026-12-09)
+
+The owner's idle hub started `gh api` 192 times an hour for the pull requests it follows, 32 s of
+CPU (baseline above): six reads for each open pull request on every 3-minute tick. A tick now asks
+once which open pull requests changed and reads only those in full.
+
+`gh` starts of one tick of a `github` job with two open pull requests (`tests/owner.rs`, fake `gh`):
+
+| Tick | Before | After |
+| --- | ---: | ---: |
+| First read (the list, seven reads for each pull request) | 15 | 16 (and the probe) |
+| Nothing changed | 13 | 2 (the list and the probe) |
+| One of the two got a review | 13 | 8 (the list, the probe, six reads) |
+| The probe fails: this tick, then the ticks of the next hour | | 14, then 13 |
+
+At the owner's config (a tick every 3 minutes) an unchanged hour is 20 probe calls plus two full
+reads of each open pull request (the 30-minute backstop, 12 calls each), in place of 120 calls for
+each open pull request. The probe's query ran against GitHub's API for two real pull requests
+(one open with two check runs, one merged with twenty) and answered every field its digest uses.

@@ -1,5 +1,44 @@
 # Changelog
 
+## Unreleased
+
+### Changes
+
+- `cataly status stats --json` shows where an answer's time goes, per relay (`discord_answer`,
+  `telegram_answer`, `slack_answer`): one read of the waiting answers, one lookup of the room an
+  answer goes to, one part's post, and an answer stored to its first part's post stored. Nothing
+  else about answers changes.
+- Smaller release binaries. The bundled SQLite is built without the parts Cataly's store never
+  uses (full-text search, R-trees, SOUNDEX, the `dbstat` table, STAT4), and Cataly's own code is
+  compiled for size (`opt-level = "z"`): on linux-x64 the binary with voice goes from 23,528,312
+  to 21,827,096 bytes (-7.2 %). A wake costs the hub about 0.2 ms more (p50 2.8 to 3.0 ms; the
+  target is 5 ms). The store's file format and every query are as before.
+- With `[ops] banner` or `thumbnail` set, the panel no longer reads and hashes both files (up to
+  8 MiB each) every 30 seconds: it reads a file again only when it changed on disk. A replaced
+  image still reaches the posted panel at the next pass.
+- Following pull requests (`github` and `pr` jobs) starts far fewer `gh` processes. Each tick asks
+  GitHub once which open pull requests changed (state, head, comments, reviews, review threads,
+  checks) and reads only those in full; before, every open one was read with six `gh api` calls on
+  every tick (192 calls and 32 s of CPU an hour on a hub following one or two). What is reported,
+  and when a change is first seen, is as before; an unchanged pull request is still read in full
+  every 30 minutes, and every one on each tick while that one call fails.
+
+### Internal
+
+- `docs/measurements.md` records the 0.2.12 baseline: the idle hub's own CPU and that of the
+  programs it starts, store commits, real wake and answer latencies, the release binary by part
+  and four build settings tried.
+- New tests: the lane record 0.2.12 stored still reads, and one stored now reads in 0.2.12 after
+  a rollback; the hub's first store maintenance pass prunes the store and removes the pruned
+  files; a reload gives a running job its new command and period; an unchanged tick's `gh` calls
+  for each open pull request are counted.
+- `DESIGN.md` 2.3 states the idle memory check CI runs (a limit per target), in place of a
+  comparison with `main` that was never built.
+- The event kind `config.cleaned`, which nothing has emitted since 0.2.10, is gone from the
+  table of kinds; stored events of that kind still read.
+- Discord: a live message that is not the owner's moves its room's position without the
+  Gateway's read loop waiting for that commit.
+
 ## 0.2.12 (2026-12-08)
 
 ### Upgrade notes

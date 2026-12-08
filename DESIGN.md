@@ -95,13 +95,14 @@ Targets are budgets for review, not promises; each is measured before anything i
 
 | Measure | Target | How measured |
 | --- | --- | --- |
-| Hub resident memory, idle, three relays connected, owner jobs configured, no sessions | ≤ 30 MiB | `VmRSS` from `/proc/self/status` (Linux), `ru_maxrss` from `getrusage` (macOS), sampled by `cataly stats` and by the CI benchmark after a scripted scenario. A rise of more than 10 % against `main` fails the job. |
+| Hub resident memory, idle, three relays connected, owner jobs configured, no sessions | ≤ 30 MiB | `VmRSS` from `/proc/self/status` (Linux), `ru_maxrss` from `getrusage` (macOS), sampled by `cataly stats` and printed by the contract suite after a scripted scenario. CI's release build job starts the hub on an empty config and fails when its resident memory 10 s after `status` answers is above that target's limit in `.github/workflows/ci.yml`; a change that lowers the figure lowers the limit with it. |
 | Added per attached session (rings, buffers, actor), OMP excluded | ≤ 1 MiB | Same benchmark with 8 headless sessions on a fake model. |
 | Added by all owner jobs | < 5 MiB | Benchmark with every owner job enabled (OJ requirement 14). |
 | Added during a voice call | ≤ 25 MiB | Voice benchmark with recorded audio (milestone 5). |
 | Hub start to control socket answering | ≤ 150 ms | Timestamp at process start versus first successful `status` in CI. OMP probe runs after, off this path. |
 | Wake, hub part: relay frame read to `prompt` line written to OMP stdin | p50 ≤ 5 ms, p99 ≤ 25 ms. An owner request from a relay to Cataly is written while its durable commit runs (decision 15), and on Discord the arrival commit runs beside the hand-off too, so no fsync is on this path there; other deliveries (work session messages, hub notes, `cataly chat send`, Telegram and Slack arrivals) still commit first | The hub stamps each request at frame read, commit, write and `agent_start`; the last 1,000 samples form a histogram served by `cataly status stats`. |
 | Wake, end to end: relay frame read to OMP `agent_start` | p50 ≤ 150 ms, p95 ≤ 300 ms on the CI runner | Contract suite scenario: fake Discord Gateway, stock OMP, loopback fake model. |
+| Answer, by stage: one read of the waiting answers, one lookup of the room an answer goes to, one part's post, and an answer stored to its first part's post stored | No target yet: measured first | The relay's pipeline times each stage; the last 1,000 samples of each are served per relay by `cataly status stats --json` (`discord_answer`, `telegram_answer`, `slack_answer`). |
 | CLI round trip (`cataly status`) | p50 ≤ 20 ms | CI benchmark, 100 calls. |
 | Bridge cost in an ordinary (non-Cataly) OMP session | < 5 ms added start-up | Contract suite: OMP start with and without the extension link (EXT problems section). |
 

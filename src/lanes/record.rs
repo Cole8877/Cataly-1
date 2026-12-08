@@ -629,6 +629,10 @@ pub(crate) fn objective(rec: &Record) -> String {
 }
 
 #[cfg(test)]
+#[path = "record_rollback_tests.rs"]
+mod rollback_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
