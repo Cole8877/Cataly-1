@@ -95,7 +95,7 @@ Targets are budgets for review, not promises; each is measured before anything i
 
 | Measure | Target | How measured |
 | --- | --- | --- |
-| Hub resident memory, idle, three relays connected, owner jobs configured, no sessions | ≤ 30 MiB | `VmRSS` from `/proc/self/status` (Linux), `ru_maxrss` from `getrusage` (macOS), sampled by `cataly stats` and by the CI benchmark after a scripted scenario. A rise of more than 10 % against `main` fails the job. |
+| Hub resident memory, idle, three relays connected, owner jobs configured, no sessions | ≤ 30 MiB | `VmRSS` from `/proc/self/status` (Linux), `ru_maxrss` from `getrusage` (macOS), sampled by `cataly stats` and printed by the contract suite after a scripted scenario. CI's release build job starts the hub on an empty config and fails when its resident memory 10 s after `status` answers is above that target's limit in `.github/workflows/ci.yml`; a change that lowers the figure lowers the limit with it. |
 | Added per attached session (rings, buffers, actor), OMP excluded | ≤ 1 MiB | Same benchmark with 8 headless sessions on a fake model. |
 | Added by all owner jobs | < 5 MiB | Benchmark with every owner job enabled (OJ requirement 14). |
 | Added during a voice call | ≤ 25 MiB | Voice benchmark with recorded audio (milestone 5). |

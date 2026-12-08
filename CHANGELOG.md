@@ -1,5 +1,26 @@
 # Changelog
 
+## Unreleased
+
+### Changes
+
+- `cataly status stats --json` shows where an answer's time goes, per relay (`discord_answer`,
+  `telegram_answer`, `slack_answer`): one read of the waiting answers, one lookup of the room an
+  answer goes to, one part's post, and an answer stored to its first part's post stored. Nothing
+  else about answers changes.
+
+### Internal
+
+- `docs/measurements.md` records the 0.2.12 baseline: the idle hub's own CPU and that of the
+  programs it starts, store commits, real wake and answer latencies, the release binary by part
+  and four build settings tried.
+- New tests: the lane record 0.2.12 stored still reads, and one stored now reads in 0.2.12 after
+  a rollback; the hub's first store maintenance pass prunes the store and removes the pruned
+  files; a reload gives a running job its new command and period; an unchanged tick's `gh` calls
+  for each open pull request are counted.
+- `DESIGN.md` 2.3 states the idle memory check CI runs (a limit per target), in place of a
+  comparison with `main` that was never built.
+
 ## 0.2.12 (2026-12-08)
 
 ### Upgrade notes
