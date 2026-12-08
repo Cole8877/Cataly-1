@@ -50,7 +50,7 @@ pub(crate) fn rows(lines: &[Line], error: Option<&str>, lang: Language) -> Vec<(
                 "Could not read work sessions.",
             )
             .into(),
-            button(t(lang, "다시 읽기", "Reload"), "↻", &format!("{LIST}0"), 2),
+            button(t(lang, "다시 읽기", "Reload"), "🔄", &format!("{LIST}0"), 2),
         )];
     }
     let mut rows: Vec<_> = lines
@@ -66,7 +66,7 @@ pub(crate) fn rows(lines: &[Line], error: Option<&str>, lang: Language) -> Vec<(
             },
             button(
                 t(lang, "전체 목록", "All sessions"),
-                "≡",
+                "📋",
                 &format!("{LIST}0"),
                 2,
             ),
@@ -97,7 +97,7 @@ pub(crate) fn page(lines: &[Line], offset: usize, lang: Language) -> Value {
     if start > 0 {
         navigation.push(button(
             t(lang, "이전", "Previous"),
-            "←",
+            "⬅️",
             &format!("{LIST}{}", start - PAGE),
             2,
         ));
@@ -105,7 +105,7 @@ pub(crate) fn page(lines: &[Line], offset: usize, lang: Language) -> Value {
     if lines.len().saturating_sub(start) > PAGE {
         navigation.push(button(
             t(lang, "다음", "Next"),
-            "→",
+            "➡️",
             &format!("{LIST}{}", start + PAGE),
             2,
         ));
@@ -114,4 +114,40 @@ pub(crate) fn page(lines: &[Line], offset: usize, lang: Language) -> Value {
         parts.push(json!({"type": 1, "components": navigation}));
     }
     json!({"flags": super::COMPONENTS_V2 | 64, "components": [{"type": 17, "components": parts}]})
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn lines(n: usize) -> Vec<Line> {
+        (0..n)
+            .map(|i| Line {
+                key: format!("k{i}"),
+                run: format!("r{i}"),
+                title: format!("session {i}"),
+                status: ThreadStatus::Working,
+            })
+            .collect()
+    }
+
+    fn emoji(button: &Value) -> &str {
+        button["emoji"]["name"].as_str().unwrap_or_default()
+    }
+
+    /// Discord refuses a button whose emoji is not one (`≡`, `↻`, `←`, `→` fail the whole panel
+    /// edit with 50035 `COMPONENT_INVALID_EMOJI`); these are the ones it accepts.
+    #[test]
+    fn work_buttons_use_emoji_discord_accepts() {
+        let lang = Language::English;
+        let three = rows(&lines(3), None, lang);
+        assert_eq!(emoji(&three[0].1), "⏹");
+        assert_eq!(emoji(&three[2].1), "📋");
+        assert_eq!(emoji(&rows(&[], Some("boom"), lang)[0].1), "🔄");
+        let page = page(&lines(12), 5, lang);
+        let parts = page["components"][0]["components"].as_array().unwrap();
+        let nav = parts.last().unwrap()["components"].as_array().unwrap();
+        let nav: Vec<&str> = nav.iter().map(emoji).collect();
+        assert_eq!(nav, ["⬅️", "➡️"]);
+    }
 }

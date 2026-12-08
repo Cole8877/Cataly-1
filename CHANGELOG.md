@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Fixes
+
+- The ops panel updates again with three or more open work sessions. Discord refused its "All
+  sessions" button because the button's symbol `≡` is not an emoji, and with it the whole panel
+  edit (`board edit failed`, Discord error 50035) from 0.2.11 on. The reload and list-page buttons
+  had the same problem; all four now use emoji Discord accepts (#645).
+
 ## 0.2.11 (2026-12-08)
 
 ### Upgrade notes
