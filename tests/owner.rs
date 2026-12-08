@@ -242,6 +242,104 @@ fn github_skips_only_prs_still_closed_in_this_list() {
     assert!(hub.stop().success());
 }
 
+/// What the change probe answers for one quiet open pull request with `reviews` reviews.
+fn probed(reviews: u64) -> Value {
+    json!({ "pullRequest": {
+        "state": "OPEN", "merged": false, "headRefOid": "h", "updatedAt": "t",
+        "totalCommentsCount": 0, "comments": { "totalCount": 0 },
+        "reviews": { "totalCount": reviews, "pageInfo": { "hasNextPage": false }, "nodes": [] },
+        "reviewThreads": { "totalCount": 0, "pageInfo": { "hasNextPage": false }, "nodes": [] },
+        "commits": { "nodes": [{ "commit": { "oid": "h", "statusCheckRollup": null } }] }
+    } })
+}
+
+/// A github job following two open pull requests of `o/r`, with fake `gh`.
+fn two_open_prs() -> TestHub {
+    let hub = hub_with_fake_omp(|hub| {
+        let gh = hub.install_fake("gh");
+        format!(
+            "[jobs.gh]\nkind = \"github\"\nenabled = false\ngh = \"{}\"\n\
+             notifications = false\nlogin = \"me\"\n\
+             repos = [{{ repo = \"o/r\", authors = [\"me\"] }}]\n",
+            gh.display()
+        )
+    });
+    gh_json(&hub, "pr-list", &json!([pr_row(1, "me"), pr_row(2, "me")]));
+    quiet_pr(&hub, 1);
+    quiet_pr(&hub, 2);
+    hub
+}
+
+/// One tick of the job `gh`: its event kinds and how many times it started `gh`.
+fn counted_tick(hub: &TestHub) -> (Vec<String>, usize) {
+    hub.fixture("gh", "calls.log", None);
+    let kinds = hub.tick("gh");
+    let calls = std::fs::read_to_string(hub.root.join("bin/gh-data/calls.log")).unwrap();
+    (kinds, calls.lines().count())
+}
+
+/// What following open pull requests costs: while the change probe sees nothing new, a tick is
+/// the list and the probe, whatever the number of pull requests. A pull request the probe sees
+/// changed is read in full (six calls), and what is new there is reported as ever.
+#[test]
+fn an_unchanged_open_pr_costs_no_gh_call_of_its_own() {
+    let mut hub = two_open_prs();
+    // The probe asks about the followed pull requests in the order of their keys.
+    let probe = |first, second| json!({ "data": { "p0": probed(first), "p1": probed(second) } });
+    gh_json(&hub, "graphql", &probe(0, 0));
+    hub.start();
+    let none = Vec::<String>::new();
+    // A first read takes a seventh call: the commits the head came with.
+    assert_eq!(counted_tick(&hub), (none.clone(), 2 + 2 * 7), "baseline");
+    assert_eq!(
+        counted_tick(&hub),
+        (none.clone(), 2),
+        "the list and the probe"
+    );
+
+    // A review arrives on the first: the probe shows the change, and the full read of that
+    // pull request alone finds the review.
+    gh_json(&hub, "graphql", &probe(1, 0));
+    gh_json(
+        &hub,
+        "repos_o_r_pulls_1_reviews",
+        &json!([{ "id": 20, "user": { "login": "bob" }, "state": "CHANGES_REQUESTED",
+                  "body": "please rename", "html_url": "https://github.com/o/r/pull/1#r20" }]),
+    );
+    assert_eq!(counted_tick(&hub), (vec!["pr.feedback".to_string()], 2 + 6));
+    assert_eq!(counted_tick(&hub), (none, 2), "reported once, quiet again");
+    assert!(hub.stop().success());
+}
+
+/// Without an answer from the change probe every open pull request is read in full, as before
+/// there was a probe, and the probe is left alone for a while.
+#[test]
+fn a_failed_change_probe_leaves_every_open_pr_read_in_full() {
+    let mut hub = two_open_prs();
+    hub.start();
+    let none = Vec::<String>::new();
+    assert_eq!(
+        counted_tick(&hub),
+        (none.clone(), 2 + 2 * 7),
+        "the probe is tried"
+    );
+    assert_eq!(
+        counted_tick(&hub),
+        (none.clone(), 1 + 2 * 6),
+        "and then left alone"
+    );
+    gh_json(
+        &hub,
+        "repos_o_r_issues_2_comments",
+        &json!([comment(31, "alice", "one more thing")]),
+    );
+    assert_eq!(
+        counted_tick(&hub),
+        (vec!["pr.feedback".to_string()], 1 + 2 * 6)
+    );
+    assert!(hub.stop().success());
+}
+
 fn usage(percent: u32, resets_at_ms: i64) -> String {
     json!({
         "generatedAt": now_ms(),

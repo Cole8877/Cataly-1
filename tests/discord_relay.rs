@@ -263,6 +263,15 @@ fn owner_message_is_answered_in_linked_parts() {
             && asked[0].contains("> hello lead")
     );
     assert_eq!(reactions(&fake, source), REPLACED);
+    // The answer path is measured by stage: one room lookup for the request, one post per part,
+    // and the stored answer's wait for its first part.
+    let stats = hub.json(&["status", "stats", "--json"]);
+    let answer = &stats["discord_answer"];
+    assert!(answer["read"]["count"].is_u64(), "{stats}");
+    assert_eq!(answer["room"]["count"], 1, "{stats}");
+    assert_eq!(answer["post"]["count"], 2, "{stats}");
+    assert_eq!(answer["first_part"]["count"], 1, "{stats}");
+    eprintln!("MEASURE discord_answer={answer}");
     // Typing showed while the turn ran and is not renewed once it ended.
     let typed = fake.calls("POST", &typing).len();
     assert!(typed >= 1, "typing showed");
@@ -647,6 +656,102 @@ fn an_answer_goes_into_the_thread_started_from_the_request() {
             .filter(|s| s.path.contains("/reactions/"))
             .all(|s| s.path.starts_with(&on)),
         "on the request"
+    );
+    assert!(hub.stop().success());
+}
+
+/// How often the catch-up read after READY or RESUMED has finished.
+fn caught_up(hub: &TestHub) -> u64 {
+    hub.json(&["status", "stats", "--json"])["discord_catch_up_latency"]["count"]
+        .as_u64()
+        .unwrap_or(0)
+}
+
+/// A request that arrived live has no thread while the Gateway showed none with its ID and lost
+/// nothing since: its answer is the linked reply in the channel and the source message is not
+/// read for it (DISC-OUT req. 25). A resume loses nothing, so it changes nothing.
+#[test]
+fn a_live_request_the_gateway_shows_no_thread_for_is_answered_without_a_read() {
+    let fake = FakeDiscord::start();
+    let mut hub = relay_hub(&fake, &[], "");
+    hub.start();
+    ready(&hub);
+    let read = |source: &str| fake.calls("GET", &format!("/channels/{CH}/messages/{source}"));
+    let plain = "800000000000000121";
+    fake.say(FakeDiscord::message(
+        CH,
+        800_000_000_000_000_121,
+        OWNER,
+        "no thread here",
+    ));
+    let creates = fake.wait_creates(1, WAIT);
+    assert_eq!(creates[0].path, format!("/channels/{CH}/messages"));
+    assert_eq!(reference(&creates[0]).as_deref(), Some(plain));
+    settled(&hub);
+    assert!(read(plain).is_empty(), "{:?}", read(plain));
+    // The second request waits for its turn while the connection is replaced and resumed.
+    hub.fixture("omp", "hold", Some("over a resume"));
+    let resumed = "800000000000000122";
+    fake.say(FakeDiscord::message(
+        CH,
+        800_000_000_000_000_122,
+        OWNER,
+        "over a resume",
+    ));
+    hub.until(WAIT, || (requests(&hub).len() == 2).then_some(()));
+    let before = caught_up(&hub);
+    fake.gw(Gw::Op7);
+    assert_eq!(fake.wait_connections(2, WAIT)[1], "resume");
+    hub.until(WAIT, || (caught_up(&hub) > before).then_some(()));
+    hub.fixture("omp", "release", Some(""));
+    let creates = fake.wait_creates(2, WAIT);
+    assert_eq!(creates[1].path, format!("/channels/{CH}/messages"));
+    assert_eq!(reference(&creates[1]).as_deref(), Some(resumed));
+    hub.until(WAIT, || {
+        (status(&hub)["counts"]["owed_settled"] == 2).then_some(())
+    });
+    assert!(read(resumed).is_empty(), "{:?}", read(resumed));
+    assert!(hub.stop().success());
+}
+
+/// A new Gateway session was not there for what happened before it: a thread the owner started
+/// from a request meanwhile is found by reading the source message, as for every request before
+/// 0.2.13, and takes the answer.
+#[test]
+fn a_thread_started_while_the_session_was_lost_takes_the_answer() {
+    let fake = FakeDiscord::start();
+    let mut hub = relay_hub(&fake, &[], "");
+    hub.fixture("omp", "hold", Some("thread while away"));
+    hub.start();
+    ready(&hub);
+    let source = "800000000000000123";
+    fake.say(FakeDiscord::message(
+        CH,
+        800_000_000_000_000_123,
+        OWNER,
+        "thread while away",
+    ));
+    hub.until(WAIT, || (requests(&hub).len() == 1).then_some(()));
+    let before = caught_up(&hub);
+    // The session ends and the next one identifies anew; the thread is made in between, so no
+    // session ever shows its THREAD_CREATE.
+    fake.gw(Gw::Op9(false));
+    fake.start_thread_unseen(CH, source, OWNER);
+    assert_eq!(fake.wait_connections(2, WAIT)[1], "identify");
+    hub.until(WAIT, || (caught_up(&hub) > before).then_some(()));
+    hub.fixture("omp", "release", Some(""));
+    let creates = fake.wait_creates(1, WAIT);
+    assert_eq!(
+        creates[0].path,
+        format!("/channels/{source}/messages"),
+        "{creates:?}"
+    );
+    assert!(creates[0].body.get("message_reference").is_none());
+    settled(&hub);
+    assert!(
+        fake.calls("POST", &format!("/channels/{CH}/messages"))
+            .is_empty(),
+        "nothing in the channel"
     );
     assert!(hub.stop().success());
 }

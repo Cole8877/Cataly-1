@@ -5,13 +5,13 @@
 //! distinct reason. A merged PR is never fetched again. Used by `pr` jobs (PRs the owner follows)
 //! and `github` jobs (the PRs they discover).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::Tick;
+use super::{Tick, pr_probe};
 use crate::config::owner::{Own, Pr};
 use crate::jobs::event::{Emit, EventKind, Severity, one_line};
 
@@ -26,6 +26,8 @@ const ERROR: &str = "error";
 const FAILURES: &str = "failures";
 /// Memory subject caching the authenticated `gh` login.
 const OWN: &str = "_own";
+/// Until when a failed change probe stays off (memory condition of [`OWN`]).
+const PROBE_OFF: &str = "probe_off";
 const FAILED_CHECKS: [&str; 5] = [
     "failure",
     "timed_out",
@@ -42,6 +44,23 @@ pub(crate) struct Cursor {
     pub(crate) commits: BTreeSet<String>,
     pub(crate) seen: BTreeSet<String>,
     pub(crate) checks: BTreeSet<String>,
+    /// What the change probe saw just before the last full read ([`super::pr_probe`]); empty when
+    /// it saw nothing usable, and in a cursor an earlier version wrote.
+    #[serde(default)]
+    pub(crate) print: String,
+    /// When the pull request was last read in full.
+    #[serde(default)]
+    pub(crate) read_ms: i64,
+}
+
+/// How one pull request is visited this tick.
+pub(super) struct Visit<'a> {
+    /// Emit the non-urgent starting-point event on its first read.
+    pub(super) announce: bool,
+    /// This tick's list shows it closed.
+    pub(super) listed_closed: bool,
+    /// What the change probe saw of it this tick, if anything.
+    pub(super) print: Option<&'a str>,
 }
 
 /// `owner/name#N` for a PR reference or a GitHub PR URL (WS req. 40); owner and name lower case.
@@ -289,23 +308,25 @@ fn failed_checks(r: &Read, head: &str) -> Vec<(String, String, String)> {
     out
 }
 
-/// Follows one PR; `announce` emits the non-urgent starting-point event on its first read.
+fn cursor_of(t: &Tick<'_>, pr: &str) -> Option<Cursor> {
+    t.memory
+        .get(pr, CURSOR)
+        .and_then(|v| serde_json::from_str(v).ok())
+}
+
+/// Reads one PR in full and reports what is new.
 pub(super) async fn follow_one(
     t: &mut Tick<'_>,
     gh: &str,
     who_login: &str,
     own: &Own,
     pr: &str,
-    announce: bool,
-    listed_closed: bool,
+    visit: &Visit<'_>,
 ) -> Result<(), String> {
-    let cursor: Option<Cursor> = t
-        .memory
-        .get(pr, CURSOR)
-        .and_then(|v| serde_json::from_str(v).ok());
+    let cursor = cursor_of(t, pr);
     if cursor
         .as_ref()
-        .is_some_and(|c| c.state == "merged" || (listed_closed && c.state == "closed"))
+        .is_some_and(|c| c.state == "merged" || (visit.listed_closed && c.state == "closed"))
     {
         return Ok(());
     }
@@ -340,6 +361,8 @@ pub(super) async fn follow_one(
         checks: cursor
             .as_ref()
             .map_or_else(Default::default, |c| c.checks.clone()),
+        print: visit.print.unwrap_or_default().to_string(),
+        read_ms: t.now,
     };
     let mut emits = Vec::new();
     let feedback = feedback(&got);
@@ -352,7 +375,7 @@ pub(super) async fn follow_one(
     }
     match &cursor {
         None => {
-            if announce {
+            if visit.announce {
                 let title = got
                     .pull
                     .get("title")
@@ -515,9 +538,21 @@ pub(super) async fn follow_all(
         return Ok(());
     }
     let login = own_login(t, gh, own).await?;
+    let prints = probe(t, gh, &followed).await;
     for (pr, _) in followed {
-        let closed = listed_closed(&pr);
-        let Err(reason) = follow_one(t, gh, &login, own, &pr, announce, closed).await else {
+        let print = prints.get(&pr);
+        // A pull request whose last read failed is read again whatever the probe says.
+        if t.memory.get(&pr, FAILURES).is_none()
+            && cursor_of(t, &pr).is_some_and(|c| pr_probe::unchanged(&c, print, t.now))
+        {
+            continue;
+        }
+        let visit = Visit {
+            announce,
+            listed_closed: listed_closed(&pr),
+            print: print.map(String::as_str),
+        };
+        let Err(reason) = follow_one(t, gh, &login, own, &pr, &visit).await else {
             t.memory.clear(&pr, FAILURES);
             continue;
         };
@@ -538,6 +573,39 @@ pub(super) async fn follow_all(
         }
     }
     Ok(())
+}
+
+/// What the change probe sees of the pull requests a full read is due for: those never read and
+/// the open ones. Nothing while an earlier failure of the probe keeps it off, or when it fails
+/// now: every pull request is then read in full, as without a probe.
+async fn probe(
+    t: &mut Tick<'_>,
+    gh: &str,
+    followed: &[(String, String)],
+) -> HashMap<String, String> {
+    let off = t
+        .memory
+        .get(OWN, PROBE_OFF)
+        .and_then(|until| until.parse::<i64>().ok())
+        .is_some_and(|until| (1..=pr_probe::RETRY_MS).contains(&(until - t.now)));
+    let due: Vec<String> = followed
+        .iter()
+        .map(|(pr, _)| pr)
+        .filter(|pr| cursor_of(t, pr).is_none_or(|c| c.state == "open"))
+        .cloned()
+        .collect();
+    if off || due.is_empty() {
+        return HashMap::new();
+    }
+    let read = pr_probe::read(&Gh { t, program: gh }, &due).await;
+    if let Ok(prints) = read {
+        t.memory.clear(OWN, PROBE_OFF);
+        prints
+    } else {
+        let until = t.now.saturating_add(pr_probe::RETRY_MS).to_string();
+        t.memory.transition(OWN, PROBE_OFF, &until);
+        HashMap::new()
+    }
 }
 
 pub(super) async fn tick(t: &mut Tick<'_>, p: &Pr) -> Result<(), String> {

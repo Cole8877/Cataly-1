@@ -6,6 +6,72 @@
 
 - Replacing a one-line configuration value now keeps its trailing TOML comment.
 
+### Changes
+
+- `cataly status stats --json` shows where an answer's time goes, per relay (`discord_answer`,
+  `telegram_answer`, `slack_answer`): one read of the waiting answers, one lookup of the room an
+  answer goes to, one part's post, and an answer stored to its first part's post stored. Nothing
+  else about answers changes.
+- Smaller release binaries. The bundled SQLite is built without the parts Cataly's store never
+  uses (full-text search, R-trees, SOUNDEX, the `dbstat` table, STAT4), and Cataly's own code is
+  compiled for size (`opt-level = "z"`): on linux-x64 the binary with voice goes from 23,528,312
+  to 21,827,096 bytes (-7.2 %). A wake costs the hub about 0.2 ms more (p50 2.8 to 3.0 ms; the
+  target is 5 ms). The store's file format and every query are as before.
+- With `[ops] banner` or `thumbnail` set, the panel no longer reads and hashes both files (up to
+  8 MiB each) every 30 seconds: it reads a file again only when it changed on disk. A replaced
+  image still reaches the posted panel at the next pass.
+- Following pull requests (`github` and `pr` jobs) starts far fewer `gh` processes. Each tick asks
+  GitHub once which open pull requests changed (state, head, comments, reviews, review threads,
+  checks) and reads only those in full; before, every open one was read with six `gh api` calls on
+  every tick (192 calls and 32 s of CPU an hour on a hub following one or two). What is reported,
+  and when a change is first seen, is as before; an unchanged pull request is still read in full
+  every 30 minutes, and every one on each tick while that one call fails.
+- Discord answers start sooner. Before its first part, an answer read the owner's message again to
+  see whether a thread had been started from it: one more round trip to Discord. That read is left
+  out when the Gateway already proves there is no thread: the message arrived live, no thread
+  event has named it, and the Gateway session has lost nothing since. On the owner's hub an
+  answer's first part is posted 463 ms after the answer is ready, where it was 889 ms (p50). After
+  a new Gateway session, for a message read from history or after a restart, and once any thread
+  event named the message, the read is made as before; where an answer goes is unchanged. A thread
+  started while the connection is dead without the hub knowing (at most until the next heartbeat,
+  about 41 s) is not seen: that answer is the reply in the channel, as when the read fails.
+- The hub reads OMP's session files without building the entries it does not use. Tool results
+  and compactions, which can be megabytes, are passed over by their type alone; a session resumed
+  or checked is read by the few fields that name its model; and a request waiting for its answer
+  is read again from the places of the lines that spoke plus what the file gained, not from the
+  request to the end each time. On the owner's 14.6 MB session file a reply read during a long
+  turn takes 11 ms where it took 105 ms and grows the reading process by 3 MB where it grew it by
+  11 to 15, and the read before Cataly wakes or a work session is reopened takes 26 ms where it
+  took 240 ms (the reading functions run on that file; the hub itself was not timed with them).
+  What is found is what reading every entry whole finds; a line in a shape OMP does not write is
+  still read whole.
+- `work.open` names every fault of its arguments in one refusal, joined with "; and " (for
+  example `note must be one line of 1 to 300 characters; and no model: give one or set [work]
+  model`), where it named the first only and Cataly found the next by calling again. A call with
+  one fault is refused in the same words as before, and a refused call still opens nothing.
+
+### Internal
+
+- `docs/measurements.md` records the 0.2.12 baseline: the idle hub's own CPU and that of the
+  programs it starts, store commits, real wake and answer latencies, the release binary by part
+  and four build settings tried.
+- New tests: the lane record 0.2.12 stored still reads, and one stored now reads in 0.2.12 after
+  a rollback; the hub's first store maintenance pass prunes the store and removes the pruned
+  files; a reload gives a running job its new command and period; a tick's `gh` calls are counted
+  with its pull requests unchanged, with one changed and with the change probe failing.
+- `DESIGN.md` 2.3 states the idle memory check CI runs (a limit per target), in place of a
+  comparison with `main` that was never built.
+- The event kind `config.cleaned`, which nothing has emitted since 0.2.10, is gone from the
+  table of kinds; stored events of that kind still read.
+- Discord: a live message that is not the owner's moves its room's position without the
+  Gateway's read loop waiting for that commit.
+- The size limits CI holds the release binaries to follow the figures `main` printed after the
+  smaller build, for the three targets that still had the 0.2.12 limits.
+- `docs/measurements.md` has the answer path on the owner's hub by stage, before and after the
+  source message's read was left out, and what one call to Discord's API costs from there.
+- `docs/measurements.md` has one hour of real use by stage: where the time of a message and of a
+  work session went, what waking Cataly costs, and the session-file reads before and after.
+
 ## 0.2.12 (2026-12-08)
 
 ### Upgrade notes

@@ -15,6 +15,7 @@ use tokio::sync::{Notify, broadcast, watch};
 use super::gateway::{self, Gateway, Handler, WsUrl};
 use super::questions::Cards;
 use super::tap::{DISPATCHES, Seen, Tap};
+use super::threadless::Threadless;
 use super::types::{self, Gate};
 use super::{DONE, Rest, RestError, SEEN, SEEN_BEFORE, Snowflake, nonce};
 use crate::config::{Config, DiscordSettings, Language};
@@ -77,6 +78,8 @@ pub(crate) struct DiscordRelay {
     pub(crate) checks: Checks,
     /// `[discord] follow_threads`: only then may an answer go into a thread started from its request.
     pub(crate) follow_threads: bool,
+    /// The requests the Gateway alone proves threadless: for those the lookup reads nothing.
+    pub(crate) threadless: Arc<Threadless>,
     /// Read for when a request's seen mark was recorded.
     pub(crate) store: Store,
     /// Seen marks recorded before this time were 0.2.10's 👀, taken off with the ⏳.
@@ -129,6 +132,9 @@ impl Relay for DiscordRelay {
         let (Ok(channel), Ok(message)) = (id(room), id(source)) else {
             return Ok(None);
         };
+        if self.threadless.none_started(message) {
+            return Ok(None);
+        }
         let lookup = self.rest.started_thread(channel, message);
         match tokio::time::timeout(LOOKUP_TIMEOUT, lookup).await {
             Ok(Ok(thread)) => Ok(thread.map(|t| t.to_string())),
@@ -438,6 +444,8 @@ pub(crate) struct Intake<T: Runtime> {
     gateway_url: WsUrl,
     token_intents: (String, u64),
     scope: Mutex<Scope>,
+    /// What the Gateway showed of live requests and threads, shared with the relay's lookup.
+    threadless: Arc<Threadless>,
     /// Serializes owner admission and clearing the durable catch-up flag.
     admission: tokio::sync::Mutex<()>,
     pub(super) wake: Notify,
@@ -535,12 +543,14 @@ impl<T: Runtime> Intake<T> {
             WsUrl::parse("wss://gateway.discord.gg").map_err(Stop::Fatal)?
         };
         let token = rest.token().to_string();
+        let threadless = Arc::new(Threadless::default());
         let pipeline = Arc::new(Pipeline::new(
             Arc::new(DiscordRelay {
                 rest: Arc::clone(&rest),
                 bot,
                 checks: config.outgoing.clone(),
                 follow_threads: settings.follow_threads,
+                threadless: Arc::clone(&threadless),
                 store: env.store.clone(),
                 eyes_until_ms,
                 language: config.hub.language,
@@ -581,6 +591,7 @@ impl<T: Runtime> Intake<T> {
             shared: Arc::clone(shared),
             gateway_url,
             scope: Mutex::new(scope),
+            threadless,
             admission: tokio::sync::Mutex::new(()),
             wake: Notify::new(),
             started_ms: now_ms(),
@@ -1286,13 +1297,18 @@ impl<T: Runtime> Intake<T> {
                 if read_at.is_some() && self.scope().catching_up.contains_key(&room) {
                     return true;
                 }
-                let _ = self
-                    .write(RelayWrite::Pass {
-                        relay: NAME.into(),
-                        room: room.to_string(),
-                        seq: message.seq(),
-                    })
-                    .await;
+                let pass = RelayWrite::Pass {
+                    relay: NAME.into(),
+                    room: room.to_string(),
+                    seq: message.seq(),
+                };
+                if read_at.is_some() {
+                    // Live, and nothing waits on it: the position is queued in order behind the
+                    // writes before it, and the Gateway's read loop does not wait for its commit.
+                    let _ = self.store.relay_queued(pass).await;
+                } else {
+                    let _ = self.write(pass).await;
+                }
             }
             Gate::NoContent => {
                 let reason = "an owner message arrived without text: enable Message Content Intent"
@@ -1346,7 +1362,7 @@ impl<T: Runtime> Intake<T> {
     /// A live message (DISC-IN req. 22): scope, gate, then the durable queue, which the hand-off
     /// may overlap (decision 15, [`Pipeline::arrive`]).
     async fn arrive(&self, raw: Value, read_at: Instant) {
-        let Some((_, channel)) = types::ids(&raw) else {
+        let Some((message, channel)) = types::ids(&raw) else {
             return;
         };
         let room = self.scope().room(channel);
@@ -1358,6 +1374,10 @@ impl<T: Runtime> Intake<T> {
                 None => return,
             },
         };
+        // Its own MESSAGE_CREATE: any thread started from it is shown from here on.
+        if parent.is_none() && types::gate(&raw, self.owner) == Gate::Owner {
+            self.threadless.request(message);
+        }
         self.take(&raw, channel, parent, Some(read_at)).await;
         self.shared.set(|h| h.last_event_ms = Some(now_ms()));
     }
@@ -1585,6 +1605,7 @@ async fn listed(
 
 impl<T: Runtime> Handler for Arc<Intake<T>> {
     async fn established(&self, resumed: bool) {
+        self.threadless.established(resumed);
         *self
             .established
             .lock()
@@ -1608,6 +1629,7 @@ impl<T: Runtime> Handler for Arc<Intake<T>> {
     }
 
     async fn dispatch(&self, kind: &str, data: Value, read_at: Instant) {
+        self.threadless.dispatch(kind, &data);
         match kind {
             "MESSAGE_CREATE" => self.arrive(data, read_at).await,
             "THREAD_CREATE" | "THREAD_UPDATE" | "THREAD_DELETE" => {
@@ -1630,6 +1652,9 @@ impl<T: Runtime> Handler for Arc<Intake<T>> {
     }
 
     fn link(&self, down: Option<&str>) {
+        if down.is_some() {
+            self.threadless.down();
+        }
         if let (Some(tap), Some(_)) = (self.active_tap(), down) {
             (tap.seen)(Seen::Down);
         }
@@ -1643,6 +1668,10 @@ impl<T: Runtime> Handler for Arc<Intake<T>> {
             }
             None => h.state = "connected".into(),
         });
+    }
+
+    fn pulse(&self, answered: bool) {
+        self.threadless.pulse(answered);
     }
 }
 
