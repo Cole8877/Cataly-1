@@ -63,9 +63,13 @@ jobs:
   # macOS ones. `patience` stretches the tests' waits (CATALY_TEST_PATIENCE) on the slower macOS
   # runners; what a test checks is the same everywhere. `max_voice_bytes`, `max_bytes` and
   # `max_idle_kb` are the release binary sizes (with and without voice) and the idle hub's resident
-  # memory the release build job allows: about 2 % above the 0.2.10 figures CI printed (sizes) and 8 %
-  # above the higher of two 0.2.9 runs (memory). A change that lowers a figure lowers its limit in the
-  # same pull request. `runs_on` is `os`; the build jobs run linux-x64 on the cue runners when
+  # memory the release build job allows. Sizes: about 2 % above the figures CI printed for 0.2.12
+  # (linux-x64 with voice 23,677,560 and 14,868,848 without, linux-arm64 19,879,160 and 13,128,816,
+  # darwin-arm64 19,525,088 and 12,765,312, darwin-x64 22,483,384 and 14,017,896), and for linux-x64
+  # less the 1.70 MB that SQLite without its unused parts and `opt-level = "z"` took off the binary
+  # with voice on one machine (docs/measurements.md); the other targets follow once CI prints their figures. Memory: 8 %
+  # above the higher of two 0.2.9 runs. A change that lowers a figure lowers its limit in the same
+  # pull request. `runs_on` is `os`; the build jobs run linux-x64 on the cue runners when
   # `targets` itself ran there. `linux_runner` is where `cargo deny` runs. The latest stock
   # OMP is resolved here once, so every target's contract job runs the same release; the omp follow
   # workflow reads it from the `OMP latest release:` line.
@@ -107,10 +111,10 @@ jobs:
             fi
           fi
           all='[
-            {"target": "linux-x64", "family": "linux", "os": "ubuntu-latest", "patience": 1, "test_jobs": "", "format": "ELF 64-bit LSB.*x86-64", "max_voice_bytes": 27000000, "max_bytes": 17740000, "max_idle_kb": 17720},
-            {"target": "linux-arm64", "family": "linux", "os": "ubuntu-24.04-arm", "patience": 1, "test_jobs": "", "format": "ELF 64-bit LSB.*ARM aarch64", "max_voice_bytes": 22490000, "max_bytes": 15400000, "max_idle_kb": 15900},
-            {"target": "darwin-arm64", "family": "macos", "os": "macos-latest", "patience": 3, "test_jobs": "1", "format": "Mach-O 64-bit.*arm64", "max_voice_bytes": 21940000, "max_bytes": 14830000, "max_idle_kb": 11300},
-            {"target": "darwin-x64", "family": "macos", "os": "macos-15-intel", "patience": 3, "test_jobs": "1", "format": "Mach-O 64-bit.*x86_64", "max_voice_bytes": 25510000, "max_bytes": 16600000, "max_idle_kb": 7930}
+            {"target": "linux-x64", "family": "linux", "os": "ubuntu-latest", "patience": 1, "test_jobs": "", "format": "ELF 64-bit LSB.*x86-64", "max_voice_bytes": 22400000, "max_bytes": 13510000, "max_idle_kb": 17720},
+            {"target": "linux-arm64", "family": "linux", "os": "ubuntu-24.04-arm", "patience": 1, "test_jobs": "", "format": "ELF 64-bit LSB.*ARM aarch64", "max_voice_bytes": 20280000, "max_bytes": 13390000, "max_idle_kb": 15900},
+            {"target": "darwin-arm64", "family": "macos", "os": "macos-latest", "patience": 3, "test_jobs": "1", "format": "Mach-O 64-bit.*arm64", "max_voice_bytes": 19920000, "max_bytes": 13020000, "max_idle_kb": 11300},
+            {"target": "darwin-x64", "family": "macos", "os": "macos-15-intel", "patience": 3, "test_jobs": "1", "format": "Mach-O 64-bit.*x86_64", "max_voice_bytes": 22930000, "max_bytes": 14300000, "max_idle_kb": 7930}
           ]'
           linux_runner=$(jq -nc --argjson cue "$CUE" 'if $cue then ["self-hosted", "linux", "x64", "cue"] else "ubuntu-latest" end')
           echo "linux_runner=$linux_runner" >> "$GITHUB_OUTPUT"

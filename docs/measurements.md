@@ -914,3 +914,27 @@ Not measured here: wake latency, CPU during a voice call, macOS, arm64 and the m
 `an_unchanged_tick_spends_a_fixed_number_of_gh_calls_per_open_pr` (`tests/owner.rs`, fake `gh`):
 an unchanged tick with two open pull requests starts `gh` 13 times, one for the list and six for
 each pull request.
+
+# Smaller release binary: SQLite's unused parts and `opt-level = "z"` (2026-12-09)
+
+Same machine as the baseline above. `cargo build --release`, stripped by the profile.
+
+| Build | 0.2.12 | SQLite without its unused parts, `cataly` at `opt-level = "z"` | Change |
+| --- | ---: | ---: | ---: |
+| With voice | 23,528,312 | 21,827,096 | -1,701,216 (-7.2 %) |
+| Without voice | not built here (CI printed 14,868,848) | 13,160,600 | |
+
+`opt-level = "z"` against `"s"`, both with the SQLite change: `discord_requests_against_stock_omp`
+(`tests/contract_discord.rs`, stock OMP 19.1.1, the fake model, 41 wakes a run), seven runs of each
+build, alternating, with nothing else running.
+
+| Measure, median of the seven runs' figures (lowest to highest run) | `"s"` | `"z"` | Target |
+| --- | --- | --- | --- |
+| Wake end to end, p50 (`discord_wake_latency`) | 11.7 ms (11.2-12.7) | 12.6 ms (11.5-14.2) | ≤ 150 ms |
+| Wake end to end, p95 | 34.7 ms (31.3-62.3) | 39.1 ms (30.3-53.9) | ≤ 300 ms |
+| Wake, hub part, p50 (`wake_latency`) | 2.8 ms (2.6-3.1) | 3.0 ms (2.6-3.3) | ≤ 5 ms |
+
+`"z"` costs about 0.2 ms of the hub's part of a wake and about 1 ms end to end, and takes
+1,182,592 bytes off the binary. The p95 of 41 wakes is two or three samples and moves more between
+runs than between the builds. Not measured: macOS, arm64, the musl release build, CPU in a voice
+call (the voice crate keeps its own optimization level).
