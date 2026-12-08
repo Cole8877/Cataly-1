@@ -73,7 +73,7 @@ fn hub(fake: &FakeDiscord, model: &FakeModel, discord_extra: &str) -> TestHub {
 fn settled(hub: &TestHub) -> Value {
     let deadline = std::time::Instant::now() + WAIT;
     loop {
-        let lead = hub.json(&["lead", "status", "--json"]);
+        let lead = hub.json(&["chat", "status", "--json"]);
         let discord = hub.json(&["status", "discord", "--json"]);
         if lead["phase"] == "live"
             && lead["session"]["status"] == "idle"
@@ -85,7 +85,7 @@ fn settled(hub: &TestHub) -> Value {
             return discord;
         }
         if std::time::Instant::now() >= deadline {
-            let inbox = hub.json(&["lead", "inbox", "--json"]);
+            let inbox = hub.json(&["chat", "inbox", "--json"]);
             panic!("not settled within {WAIT:?}: lead {lead}\ndiscord {discord}\ninbox {inbox}");
         }
         std::thread::sleep(Duration::from_millis(20));
@@ -113,7 +113,7 @@ fn discord_requests_against_stock_omp() {
     // The hub's restart notice is a quiet note: it waits (not counted as waiting) and goes out with
     // the first wake.
     let notes = hub.until(WAIT, || {
-        let inbox = hub.json(&["lead", "inbox", "--json"]);
+        let inbox = hub.json(&["chat", "inbox", "--json"]);
         (!inbox.as_array()?.is_empty()).then_some(inbox)
     });
     assert_eq!(notes.as_array().unwrap().len(), 1, "{notes}");
@@ -125,7 +125,7 @@ fn discord_requests_against_stock_omp() {
             .starts_with("[event] "),
         "{notes}"
     );
-    assert_eq!(hub.json(&["lead", "status", "--json"])["notes"], 1);
+    assert_eq!(hub.json(&["chat", "status", "--json"])["notes"], 1);
     let mut id = 800_000_000_000_000_100u64;
     let wakes = 40;
     for n in 0..wakes {
@@ -136,7 +136,7 @@ fn discord_requests_against_stock_omp() {
         assert_eq!(created[n].body["content"], "ok");
         settled(&hub);
         if n == 0 {
-            let inbox = hub.json(&["lead", "inbox", "--json"]);
+            let inbox = hub.json(&["chat", "inbox", "--json"]);
             assert_eq!(
                 inbox,
                 serde_json::json!([]),
@@ -237,7 +237,7 @@ fn model_picker_requires_an_exact_catalog_id_in_stock_omp() {
         model.seen().pop().expect("the provider answered this turn")
     };
 
-    let invalid = hub.cli(&["lead", "model", "fake/secondary:missing:high", "--json"]);
+    let invalid = hub.cli(&["chat", "model", "fake/secondary:missing:high", "--json"]);
     assert!(!invalid.status.success(), "{invalid:?}");
     assert_eq!(
         next_request_model(800_000_000_000_000_250, "after invalid CLI selection"),
@@ -316,7 +316,7 @@ fn ask_tool_answered_from_discord() {
             .find(|c| reference(c) == Some(source.to_string()))
     });
     assert_eq!(answer.body["content"], "ok");
-    let lead = hub.json(&["lead", "status", "--json"]);
+    let lead = hub.json(&["chat", "status", "--json"]);
     assert!(
         lead["session"]["dialogs"].as_array().unwrap().is_empty(),
         "{lead}"

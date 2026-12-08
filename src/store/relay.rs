@@ -108,7 +108,7 @@ pub(crate) struct OwedRow {
     pub(crate) settled_ms: Option<i64>,
 }
 
-/// Counts for `cataly discord status`.
+/// Counts for `cataly status discord`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize)]
 pub(crate) struct Counts {
     pub(crate) rooms: i64,

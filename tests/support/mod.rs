@@ -780,7 +780,7 @@ impl LeadBridge {
     /// hello used the launch token); also returns the hello answer.
     pub fn connect(hub: &TestHub) -> (Self, Value) {
         let session = hub.until(Duration::from_secs(30), || {
-            let v = hub.json(&["lead", "status", "--json"]);
+            let v = hub.json(&["chat", "status", "--json"]);
             (v["phase"] == "live").then(|| v["session"]["session_id"].clone())
         });
         let file = hub

@@ -337,7 +337,7 @@ pub(crate) struct Resumed {
     /// final answer. `lead_start` then says not running, with a reason an older CLI shows.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(crate) lead_recovering: bool,
-    /// The lead is held until the owner runs `cataly lead start`; `lead_reason` says why.
+    /// The lead is held until the owner runs `cataly chat start`; `lead_reason` says why.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(crate) lead_held: bool,
     /// Lanes whose resume is still recovering, by name (filled in by the hub's update message).

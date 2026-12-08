@@ -89,7 +89,7 @@ impl Hosted {
 
     pub(crate) fn settled(&self) {
         self.hub.until(WAIT, || {
-            let status = self.hub.json(&["lead", "status", "--json"]);
+            let status = self.hub.json(&["chat", "status", "--json"]);
             (status["phase"] == "live"
                 && status["bridge"]["connected"] == true
                 && status["session"]["status"] == "idle"
@@ -102,7 +102,7 @@ impl Hosted {
     pub(crate) fn lead(&self, text: &str) -> usize {
         self.settled();
         let before = self.model.bodies().len();
-        let out = self.hub.cli(&["lead", "send", text]);
+        let out = self.hub.cli(&["chat", "send", text]);
         assert!(out.status.success(), "{out:?}");
         self.hub
             .until(WAIT, || (self.model.bodies().len() > before).then_some(()));

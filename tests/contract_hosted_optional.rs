@@ -127,7 +127,7 @@ fn browser_replacement_and_delayed_mcp_inventory_reach_real_status() {
     );
     let session = &before.agent.as_ref().unwrap().session;
     let initial = hosted.hub.until(WAIT, || {
-        let status = hosted.hub.json(&["lead", "status", "--json"]);
+        let status = hosted.hub.json(&["chat", "status", "--json"]);
         status["tools"]
             .as_array()?
             .iter()
@@ -149,7 +149,7 @@ fn browser_replacement_and_delayed_mcp_inventory_reach_real_status() {
     });
     std::fs::write(gate, "release tools/list").unwrap();
     let name = hosted.hub.until(WAIT, || {
-        let status = hosted.hub.json(&["lead", "status", "--json"]);
+        let status = hosted.hub.json(&["chat", "status", "--json"]);
         let report = status["tools"]
             .as_array()?
             .iter()

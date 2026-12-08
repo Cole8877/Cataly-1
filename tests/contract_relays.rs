@@ -81,7 +81,7 @@ fn hub(tg: &FakeTelegram, slack: &FakeSlack, discord: &FakeDiscord, model: &Fake
 fn settled(hub: &TestHub) {
     let deadline = Instant::now() + WAIT;
     loop {
-        let lead = hub.json(&["lead", "status", "--json"]);
+        let lead = hub.json(&["chat", "status", "--json"]);
         let relays: Vec<Value> = RELAYS
             .iter()
             .map(|r| hub.json(&["status", r, "--json"]))

@@ -56,7 +56,7 @@ fn nested_and_structured_children_keep_the_hosted_surface() {
         "structured result refused: {result}"
     );
     let lane_id = host.lane_session("nested-witness");
-    let lead = host.hub.json(&["lead", "status", "--json"]);
+    let lead = host.hub.json(&["chat", "status", "--json"]);
     for body in host.model.bodies() {
         let surface = Surface::parse(&body);
         if surface.purpose != Purpose::Coding {
@@ -101,8 +101,8 @@ fn resumed_lead_keeps_its_identity_and_hosted_policy() {
         "{transcript}"
     );
     host.settled();
-    assert!(host.hub.cli(&["lead", "stop"]).status.success());
-    assert!(host.hub.cli(&["lead", "start"]).status.success());
+    assert!(host.hub.cli(&["chat", "stop"]).status.success());
+    assert!(host.hub.cli(&["chat", "start"]).status.success());
     let from = host.lead("Policy after resume");
     let resumed = main_surface(&host, from);
     resumed.witness(Role::Lead, "after resume");

@@ -354,12 +354,12 @@ fn update_resumes_the_lead_and_lanes_with_their_history() {
             .is_object()
             .then_some(())
     });
-    let lead = |h: &TestHub| h.json(&["lead", "status", "--json"]);
+    let lead = |h: &TestHub| h.json(&["chat", "status", "--json"]);
     let settled =
         |v: &Value| v["sent"] == 0 && v["waiting"] == 0 && v["session"]["status"] == "idle";
     hub.until(WAIT, || (lead(hub)["phase"] == "live").then_some(()));
     assert!(
-        hub.cli(&["lead", "send", "remember PELICAN-1"])
+        hub.cli(&["chat", "send", "remember PELICAN-1"])
             .status
             .success()
     );
@@ -420,7 +420,7 @@ fn update_resumes_the_lead_and_lanes_with_their_history() {
 
     // The conversations came back: each next prompt carries the earlier turn.
     assert!(
-        hub.cli(&["lead", "send", "and now PELICAN-2"])
+        hub.cli(&["chat", "send", "and now PELICAN-2"])
             .status
             .success()
     );
@@ -609,7 +609,7 @@ fn a_lane_subagent_ignores_retired_shell_rules_and_cannot_run_eval_in_stock_omp(
     assert!(l.hub.stop().success());
 }
 
-/// The answers to a lane's pending dialogs, as the owner gives them with `cataly lane answer`:
+/// The answers to a lane's pending dialogs, as the owner gives them with `cataly work answer`:
 /// waits for one dialog, answers it with its first option starting with `answer`, returns it.
 fn owner_answers(l: &Lanes, key: &str, answer: &str) -> Value {
     let dialog = l.hub.until(WAIT, || {

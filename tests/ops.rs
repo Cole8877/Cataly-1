@@ -464,7 +464,7 @@ fn model_hub(fake: &FakeDiscord) -> TestHub {
     .unwrap();
     hub.start();
     hub.until(WAIT, || {
-        (hub.json(&["lead", "status", "--json"])["phase"] == "live").then_some(())
+        (hub.json(&["chat", "status", "--json"])["phase"] == "live").then_some(())
     });
     let params = json!({
         "op": "open",
@@ -477,8 +477,8 @@ fn model_hub(fake: &FakeDiscord) -> TestHub {
 
 fn live_model_panel(hub: &TestHub, fake: &FakeDiscord) -> String {
     hub.until(WAIT, || {
-        let lead = hub.json(&["lead", "status", "--json"]);
-        let lanes = hub.json(&["status", "lanes", "--json"]);
+        let lead = hub.json(&["chat", "status", "--json"]);
+        let lanes = hub.json(&["status", "work", "--json"]);
         let discord = hub.json(&["status", "discord", "--json"]);
         (lead["phase"] == "live"
             && discord["healthy"] == true
@@ -525,7 +525,7 @@ fn assert_applied(result: &Value, model: &str) {
 }
 
 fn lead_session(hub: &TestHub) -> Value {
-    hub.json(&["lead", "status", "--json"])["session"].clone()
+    hub.json(&["chat", "status", "--json"])["session"].clone()
 }
 
 fn assert_same_session(before: &Value, after: &Value) {
@@ -1315,11 +1315,11 @@ fn the_panel_names_the_lead_fallback_and_why() {
     ));
     hub.start();
     hub.until(WAIT, || {
-        let v = hub.json(&["lead", "status", "--json"]);
+        let v = hub.json(&["chat", "status", "--json"]);
         (v["phase"] == "live" && v["session"]["status"] == "idle").then_some(())
     });
     assert!(
-        hub.cli(&["lead", "send", "FALLBACK please"])
+        hub.cli(&["chat", "send", "FALLBACK please"])
             .status
             .success()
     );
