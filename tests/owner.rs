@@ -242,6 +242,35 @@ fn github_skips_only_prs_still_closed_in_this_list() {
     assert!(hub.stop().success());
 }
 
+/// What following open pull requests costs while nothing changes: one `gh` call for the list and
+/// the same number for each open pull request, every tick.
+#[test]
+fn an_unchanged_tick_spends_a_fixed_number_of_gh_calls_per_open_pr() {
+    let mut hub = hub_with_fake_omp(|hub| {
+        let gh = hub.install_fake("gh");
+        format!(
+            "[jobs.gh]\nkind = \"github\"\nenabled = false\ngh = \"{}\"\n\
+             notifications = false\nlogin = \"me\"\n\
+             repos = [{{ repo = \"o/r\", authors = [\"me\"] }}]\n",
+            gh.display()
+        )
+    });
+    gh_json(&hub, "pr-list", &json!([pr_row(1, "me"), pr_row(2, "me")]));
+    quiet_pr(&hub, 1);
+    quiet_pr(&hub, 2);
+    hub.start();
+    assert!(hub.tick("gh").is_empty(), "baseline");
+    hub.fixture("gh", "calls.log", None);
+    assert!(hub.tick("gh").is_empty(), "nothing changed");
+    let calls = std::fs::read_to_string(hub.root.join("bin/gh-data/calls.log")).unwrap();
+    eprintln!(
+        "MEASURE gh invocations per unchanged tick with two open PRs: {}",
+        calls.lines().count()
+    );
+    assert_eq!(calls.lines().count(), 1 + 2 * 6, "{calls}");
+    assert!(hub.stop().success());
+}
+
 fn usage(percent: u32, resets_at_ms: i64) -> String {
     json!({
         "generatedAt": now_ms(),

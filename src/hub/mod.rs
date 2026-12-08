@@ -7,6 +7,8 @@
 mod avatar;
 pub(crate) mod bridge;
 pub(crate) mod dispatch;
+#[cfg(test)]
+mod maintenance_tests;
 pub(crate) mod owner;
 mod persona;
 pub(crate) mod setup_completion;
