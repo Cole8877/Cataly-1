@@ -1113,6 +1113,28 @@ Not done: the two embedded panel images (194,580 bytes together). They are alrea
 JPEGs at quality 85 with 4:2:0 colour. A second lossy pass at quality 80 would save 70 KB (0.3 % of
 the binary) at a PSNR of 35 dB against the present files, on the owner's artwork.
 
+### `opt-level = "s"` for the voice crates off the audio path: not taken
+
+The setting tried on 0.2.12 (20 crates: `openmls` and its parts, `davey`, `str0m` and its parts,
+`dimpl`, `sctp-proto`, `rcgen` and four more) saved 1,159,680 bytes and showed 1.5 MB more idle
+resident memory in its one run. Measured again:
+
+| | As released | With the setting |
+| --- | --- | --- |
+| Idle, empty config, 10 s after `status` answers (8 runs each; mean, range) | 14.3 MB (13.7-14.9) | 14.8 MB (14.3-15.2) |
+| of that, anonymous | 3.2 MB (2.8-3.6) | 3.4 MB (3.0-3.7) |
+| of that, pages of the program file | 11.1 MB (10.8-11.4) | 11.5 MB (11.3-11.6) |
+| Idle with voice configured, before a call (`voice_hub measure`, 4 samples each) | 16.0-16.5 MB | 17.2-17.9 MB |
+| CPU during a call, Discord WebSocket and GPT-Live WebRTC (2 runs each) | 3.6-3.8 % and 5.6-6.9 % | 3.5-4.1 % and 5.7-6.5 % |
+| Speech end to first audio out | 341-399 ms | 338-378 ms |
+
+The first three rows are the 0.2.12 binaries of that experiment; the last three are this branch
+built both ways, while other builds ran on the machine. A call costs the same either way. The
+memory is real: with an empty config 0.4 MB more of the program file stays resident and the
+anonymous part differs by less than its spread; with voice configured the idle hub holds about
+1.2 MB more (not split into its parts). A hub runs for weeks, so 1.2 MB of memory for 1.2 MB of
+disk is not taken.
+
 ### AWS-LC in the voice build
 
 `aws-lc-rs` and `aws-lc-sys` (a C library built with cmake and NASM) come in through one edge:
