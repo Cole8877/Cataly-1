@@ -1019,3 +1019,75 @@ Not measured: the same on a release build (both were glibc builds made here, not
 build), Telegram and Slack (the stages are recorded for them, the owner uses neither), and an
 answer to a request from which the owner started a thread by hand (the fake Discord's tests cover
 it; the owner's messages did not include one).
+
+# One hour of real use, by stage (2026-12-09)
+
+The owner's hub on the `f3f67871` build, 02:48 to 03:49: fifteen messages from the owner on
+Discord, one of which became a work session that ended with a pull request. Times come from the
+store's own timestamps (read-only), the hub's log, the timestamps of the two session files, and a
+per-minute read of the hub process (`/proc`).
+
+One message, from the moment it was sent (the time in its Discord ID):
+
+| Point | Time | Whose time |
+| --- | --- | --- |
+| Handed to Cataly | p50 152 ms (130-281) | Discord's dispatch; the hub's part is about 5 ms |
+| The ⏳ mark recorded | p50 759 ms (498-1,410) | Discord's REST API |
+| Seen in the session file, Cataly awake | 232-307 ms | OMP |
+| Seen in the session file, Cataly asleep | 2,008-2,453 ms | below |
+| Answer stored | 3.3 s to 214 s | the model |
+| Answer stored to its first part posted | p50 463 ms (392-813) | the post (428 ms) and two commits |
+
+Of the 608 s Cataly's nineteen turns took, 575 s (94 %) were waits for the model and 39 s tool
+runs. A model step averaged 7.6 s for Cataly and 4.6 s for the work session.
+
+Waking Cataly from sleep (three wakes; the owner's `idle_sleep` was `"5m"`):
+
+| Step | Time | Whose time |
+| --- | --- | --- |
+| Message to the hub | 0.15 s | Discord |
+| Hub has the message to OMP's process started | 0.17-0.22 s | the hub: mostly the read of the session file below |
+| Process started to its bridge connected | 0.89-1.00 s | OMP |
+| Bridge connected to the prompt written | 0.09-0.10 s | the hub |
+| Prompt written to seen in the session file | 0.71-0.98 s | OMP (0.12 s when awake) |
+
+The work session (request at 03:05:13, Cataly's report at 03:22:51, 17 min 38 s):
+
+| Stretch | Time | What |
+| --- | --- | --- |
+| Cataly until it hands the work on | 213.8 s | model 196.9 s in 26 steps, tools 16.9 s |
+| Opening the session (`work.open`) | 8.3 s | thread and worktree 2.1 s, OMP start about 1 s, OMP until it takes the kickoff about 3.7 s, status and kickoff post |
+| The session working | 826 s | model 488 s in 107 steps, `bash` 203 s |
+| Proof, Cataly's check, close, report | about 41 s | the model, but for 1.2 s |
+
+Two calls of `work.open` were refused before the third opened it, one for a note of two lines and
+one for no model, each costing a model step (6.2 s and 7.5 s): the refusal named one fault at a
+time.
+
+The hub process used 9.6 s of CPU in the hour (0.28 % of a core; 0.03-0.05 s in an idle minute)
+and its resident memory went from 20 MB to 30 MB, then to 69 MB in the minute a tool result of
+3.7 MB was written to Cataly's session file and the work session opened (glibc build,
+`MALLOC_ARENA_MAX=1`).
+
+## The session-file reads, before and after
+
+`replies` and `read_branch` on that session file an hour later (14.6 MB, 2,985 entries; a test
+build at `opt-level = "s"`, one thread, `MALLOC_ARENA_MAX=1`; the resident memory is the test
+process's):
+
+| Read | Before | After |
+| --- | --- | --- |
+| A reply read for a request whose turn runs on, first | 108 ms, +11 MB | 30 ms, +3 MB |
+| The same request read again | 105 ms each time | 11-12 ms each time |
+| A reply read for the newest request, first, then again | 111 ms, then 0.0 ms | 26 ms, then 0.04 ms |
+| `read_branch` (a session resumed or checked) | 239-247 ms, +9 MB | 25-28 ms, +3 MB |
+
+Before, each line read was built as a JSON value, a 3.7 MB tool result included, and a request
+waiting for its answer was read from its position to the end of the file every time. Now a line is
+built only when its `type`, `customType` and `message.role` say it can matter; `read_branch` takes
+the fields it uses from the line; and a reply read keeps the place of the lines that spoke (437
+here), reads those and then only what the file gained. Every one of the 2,985 entries was read by
+its fields; none needed the whole-entry fallback.
+
+Not measured: the hub itself with these reads (the figures are the functions on the owner's file,
+not a hub run), the musl release build, and a wake of Cataly end to end after the change.

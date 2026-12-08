@@ -31,6 +31,20 @@
   event named the message, the read is made as before; where an answer goes is unchanged. A thread
   started while the connection is dead without the hub knowing (at most until the next heartbeat,
   about 41 s) is not seen: that answer is the reply in the channel, as when the read fails.
+- The hub reads OMP's session files without building the entries it does not use. Tool results
+  and compactions, which can be megabytes, are passed over by their type alone; a session resumed
+  or checked is read by the few fields that name its model; and a request waiting for its answer
+  is read again from the places of the lines that spoke plus what the file gained, not from the
+  request to the end each time. On the owner's 14.6 MB session file a reply read during a long
+  turn takes 11 ms where it took 105 ms and grows the reading process by 3 MB where it grew it by
+  11 to 15, and the read before Cataly wakes or a work session is reopened takes 26 ms where it
+  took 240 ms (the reading functions run on that file; the hub itself was not timed with them).
+  What is found is what reading every entry whole finds; a line in a shape OMP does not write is
+  still read whole.
+- `work.open` names every fault of its arguments in one refusal, joined with "; and " (for
+  example `note must be one line of 1 to 300 characters; and no model: give one or set [work]
+  model`), where it named the first only and Cataly found the next by calling again. A call with
+  one fault is refused in the same words as before, and a refused call still opens nothing.
 
 ### Internal
 
@@ -51,6 +65,8 @@
   smaller build, for the three targets that still had the 0.2.12 limits.
 - `docs/measurements.md` has the answer path on the owner's hub by stage, before and after the
   source message's read was left out, and what one call to Discord's API costs from there.
+- `docs/measurements.md` has one hour of real use by stage: where the time of a message and of a
+  work session went, what waking Cataly costs, and the session-file reads before and after.
 
 ## 0.2.12 (2026-12-08)
 
