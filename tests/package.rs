@@ -302,6 +302,51 @@ fn extension_link(hub: &TestHub) -> PathBuf {
     hub.root.join("home/.omp/agent/extensions/cataly.ts")
 }
 
+fn start_package_hub(hub: &TestHub, binary: &Path) -> std::process::Child {
+    with_env(hub, binary)
+        .env("PATH", fake_path(hub))
+        .arg("hub")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap()
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_package_program_runs_after_another_process_releases_its_writer() {
+    let hub = TestHub::new("");
+    let binary = hub.root.join("package/cataly");
+    executable(&binary, "#!/bin/sh\n[ \"$1\" = hub ]\n");
+    // Make the normally tiny inherited-descriptor window observable. The child
+    // keeps a writable descriptor without writing any bytes to the executable.
+    let writer = std::fs::OpenOptions::new()
+        .append(true)
+        .open(&binary)
+        .unwrap();
+    let mut holder = Command::new("cat")
+        .stdin(Stdio::piped())
+        .stdout(writer)
+        .spawn()
+        .unwrap();
+    assert_eq!(
+        Command::new(&binary)
+            .arg("hub")
+            .output()
+            .unwrap_err()
+            .kind(),
+        std::io::ErrorKind::ExecutableFileBusy
+    );
+    std::thread::scope(|scope| {
+        scope.spawn(move || {
+            std::thread::sleep(Duration::from_millis(200));
+            drop(holder.stdin.take());
+            assert!(holder.wait().unwrap().success());
+        });
+        assert!(start_package_hub(&hub, &binary).wait().unwrap().success());
+    });
+}
+
 /// A hub running from an npm package links its extension; `cataly update` stops it in order, has
 /// npm install the release's version into the same prefix, starts the new binary from the same
 /// path and waits for it to answer with the new version.
@@ -332,13 +377,7 @@ fn an_npm_install_updates_through_npm_and_restarts_the_hub() {
         &[(V1, Path::new(BIN)), (&v2, &new)],
     );
 
-    let mut first = with_env(&hub, &binary)
-        .env("PATH", fake_path(&hub))
-        .arg("hub")
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .unwrap();
+    let mut first = start_package_hub(&hub, &binary);
     hub.until(Duration::from_secs(30), || {
         (hub_version(&hub).as_deref() == Some(V1)).then_some(())
     });
