@@ -904,7 +904,7 @@ impl<T: Runtime> Intake<T> {
     }
 
     async fn on_event(self: &Arc<Self>, event: &SessionEvent) {
-        self.pipeline.on_event(event);
+        self.pipeline.core.on_event(event);
         match event {
             SessionEvent::TurnStarted => {
                 self.turn_running.store(true, Ordering::Release);
@@ -970,7 +970,7 @@ impl<T: Runtime> Intake<T> {
         if self.typing_wait() != Some(Duration::ZERO) {
             return;
         }
-        let Some((room, message)) = self.pipeline.typing_room().await else {
+        let Some((room, message)) = self.pipeline.core.typing_room().await else {
             return;
         };
         // A pending lookup wakes the handling round as soon as its destination is known.
@@ -997,13 +997,19 @@ impl<T: Runtime> Intake<T> {
         if !followed {
             return Some(room);
         }
-        if let Some(known) = self.pipeline.known_answer_room(&room, &message) {
+        if let Some(known) = self.pipeline.core.known_answer_room(&room, &message) {
             return Some(known);
         }
         let intake = Arc::clone(self);
         tokio::spawn(async move {
             // A failure is logged and counted by the pipeline; only success wakes immediately.
-            if intake.pipeline.answer_room(&room, &message).await.is_ok() {
+            if intake
+                .pipeline
+                .core
+                .answer_room(&room, &message)
+                .await
+                .is_ok()
+            {
                 intake.wake.notify_one();
             }
         });
@@ -1279,8 +1285,9 @@ impl<T: Runtime> Intake<T> {
 
     /// Queues an owner message or passes anything else (DISC-IN req. 12-14, 22, 24). `read_at` is a
     /// live message's frame read time, `None` for one found by a catch-up read. A queued message
-    /// wakes the round from the pipeline ([`Pipeline::arrive`]). False stops history on an
-    /// owner message that could not be queued; later passes must not overtake it.
+    /// wakes the round from the pipeline ([`Core::arrive`](crate::relay::pipeline::Core::arrive)).
+    /// False stops history on an owner message that could not be queued; later passes must not
+    /// overtake it.
     async fn take(
         &self,
         raw: &Value,
@@ -1340,7 +1347,12 @@ impl<T: Runtime> Intake<T> {
                     parent: parent.map(|p| p.to_string()),
                     raw: raw.to_string(),
                 };
-                match self.pipeline.arrive(arrival, read_at, &self.wake).await {
+                match self
+                    .pipeline
+                    .core
+                    .arrive(arrival, read_at, &self.wake)
+                    .await
+                {
                     Ok(Arrived::Full) => {
                         // Renew even an existing fence: an in-progress read cannot finish it.
                         self.scope().fence(room, parent);
@@ -1360,7 +1372,7 @@ impl<T: Runtime> Intake<T> {
     }
 
     /// A live message (DISC-IN req. 22): scope, gate, then the durable queue, which the hand-off
-    /// may overlap (decision 15, [`Pipeline::arrive`]).
+    /// may overlap (decision 15, [`Core::arrive`](crate::relay::pipeline::Core::arrive)).
     async fn arrive(&self, raw: Value, read_at: Instant) {
         let Some((message, channel)) = types::ids(&raw) else {
             return;
@@ -1469,12 +1481,16 @@ impl<T: Runtime> Intake<T> {
     async fn drain(self: &Arc<Self>) -> Result<(), String> {
         let me = Arc::clone(self);
         self.pipeline
+            .core
             .drain(move |row| {
                 let me = Arc::clone(&me);
                 async move {
                     if !me.in_scope(&row) {
                         log::info("queued message left scope; dropped", &[("room", &row.room)]);
-                        me.pipeline.finish(&row.room, &row.message, None).await?;
+                        me.pipeline
+                            .core
+                            .finish(&row.room, &row.message, None)
+                            .await?;
                         return Ok(Step::Done);
                     }
                     me.handle(&row).await
@@ -1499,7 +1515,7 @@ impl<T: Runtime> Intake<T> {
 
     async fn handle(self: &Arc<Self>, row: &QueueRow) -> Result<Step, String> {
         // A live arrival still committing: the next round hands it off with its read time.
-        let Ok(read_at) = self.pipeline.read_at(&row.room, &row.message) else {
+        let Ok(read_at) = self.pipeline.core.read_at(&row.room, &row.message) else {
             return Ok(Step::Deferred);
         };
         let inbound = match self.pipeline.relay.normalise(row) {
@@ -1509,16 +1525,19 @@ impl<T: Runtime> Intake<T> {
                     "owner message unreadable; skipped",
                     &[("message", &row.message), ("fault", &fault)],
                 );
-                self.pipeline.finish(&row.room, &row.message, None).await?;
+                self.pipeline
+                    .core
+                    .finish(&row.room, &row.message, None)
+                    .await?;
                 return Ok(Step::Done);
             }
         };
-        if let Some(step) = self.pipeline.resume(row, &inbound, read_at).await? {
+        if let Some(step) = self.pipeline.core.resume(row, &inbound, read_at).await? {
             return Ok(step);
         }
         // An answer to an open question goes there first (DISC-IN req. 40; DISC-OUT req. 71).
         if self.answer_by_text(row, &inbound).await {
-            self.pipeline.taken(row).await?;
+            self.pipeline.core.taken(row).await?;
             return Ok(Step::Done);
         }
         let previous = self
@@ -1530,8 +1549,12 @@ impl<T: Runtime> Intake<T> {
             .and_then(|v| v.parse::<i64>().ok());
         let away = crate::jobs::duration_ms(self.settings().away);
         // A stop word is no return: it would wake Cataly with a digest right after stopping it.
-        let stop_word = self.pipeline.stop_word(&inbound);
-        let step = self.pipeline.hand_off(row, &inbound, read_at, None).await;
+        let stop_word = self.pipeline.core.stop_word(&inbound);
+        let step = self
+            .pipeline
+            .core
+            .hand_off(row, &inbound, read_at, None)
+            .await;
         if let Some(previous) = previous
             && !stop_word
             && now_ms() - previous >= away

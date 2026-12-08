@@ -896,7 +896,7 @@ impl<T: Runtime> Intake<T> {
         if let Some(h) = open.into_iter().rev().find(|h| h.answer == "waiting") {
             if !approval {
                 // The room the answer goes to: the thread started from the request, if any.
-                let room = match self.pipeline.answer_room(&h.room, &h.message).await {
+                let room = match self.pipeline.core.answer_room(&h.room, &h.message).await {
                     Ok(Some(thread)) => thread,
                     Ok(None) | Err(_) => h.room.clone(),
                 };
