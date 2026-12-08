@@ -25,6 +25,8 @@
   for each open pull request are counted.
 - `DESIGN.md` 2.3 states the idle memory check CI runs (a limit per target), in place of a
   comparison with `main` that was never built.
+- The event kind `config.cleaned`, which nothing has emitted since 0.2.10, is gone from the
+  table of kinds; stored events of that kind still read.
 
 ## 0.2.12 (2026-12-08)
 
