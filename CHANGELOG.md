@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+### Upgrade notes
+
+- The 0.2.10 command spellings, kept with a warning in 0.2.11 and 0.2.12, are gone. `cataly lead …`,
+  `cataly lane …`, `slot`, `limits`, `stats`, `pr follow|unfollow`, `job enable|disable|list`,
+  `voice restart|status`, `worker list`, `lane list|board|status`, `discord|telegram|slack status`,
+  `status lead|lanes`, `setup --lead-model|--lead-cwd` and `worker add --lanes` are refused like
+  any unknown command. Use `cataly chat …`, `cataly work …`, `cataly status <area>`,
+  `cataly setup --model|--cwd`, `cataly worker add --work` and `omp usage`. Following a pull
+  request, holding or resuming a job and lifting a voice hold are done by asking Cataly; the
+  command line no longer does them. The voice tools no longer take `pass_to_lead` or the `lanes`
+  status part. Settings, tool inputs and the control protocol are unchanged: a config file, a
+  worker and a session of 0.2.11 or 0.2.12 work as they are.
+- A hold reason written by 0.2.11 or 0.2.12 can still name `cataly lead start` or
+  `cataly lead status`; the commands are `cataly chat start` and `cataly chat status`. What is
+  written from now on names those.
+- A release supports an update straight from the two releases before it, and a rollback to them
+  (`CONTRIBUTING.md`). For this one those are 0.2.11 and 0.2.12; 0.2.10 is no longer among them.
+
 ### Changes
 
 - `cataly status stats --json` shows where an answer's time goes, per relay (`discord_answer`,
@@ -45,6 +63,17 @@
   example `note must be one line of 1 to 300 characters; and no model: give one or set [work]
   model`), where it named the first only and Cataly found the next by calling again. A call with
   one fault is refused in the same words as before, and a refused call still opens nothing.
+- While Cataly is asleep or stopped and no work session is open, the hub reads OMP usage every
+  15 minutes where it read it every 5 (12 runs of `omp usage` and about 20 s of CPU an hour on a
+  hub nobody is using), and the ops panel reuses that answer the same way. The first tick after
+  Cataly wakes or a work session opens reads at once; `cataly job run` and the panel's refresh
+  read as before. A quota alert can come up to 15 minutes later while the hub rests.
+- The Discord relay no longer takes off the 👀 mark 0.2.10 put on a request: one store read less
+  for every answered request. A request 0.2.10 marked and that is answered only now keeps its 👀
+  beside the ✅.
+- `cataly status stats` tells the hub's own data apart in its memory (`anon_bytes` in `--json`):
+  most of an idle hub's resident memory is pages of the program file, which nothing the hub keeps
+  can change. Linux only; macOS does not tell.
 - The release binary is smaller again: on linux-x64 with voice, 20,960,920 bytes where `main`
   built 21,878,424 (-4.2 %). Store reads, supervised hub tasks and the part of the relay pipeline
   that does not depend on the relay are each built once, where every caller, task and relay had
@@ -71,6 +100,15 @@
   source message's read was left out, and what one call to Discord's API costs from there.
 - `docs/measurements.md` has one hour of real use by stage: where the time of a message and of a
   work session went, what waking Cataly costs, and the session-file reads before and after.
+- A work-session record is read without the ten fields that are written only for a rollback
+  (`ceilings`, `deny`, `allow`, `grants` and six old watch counters). They are still written:
+  0.2.11 and 0.2.12 refuse a record without them. Their writes can stop once those two are out of
+  the supported range.
+- `CHANGELOG.md` keeps the supported releases; 0.2.0 to 0.2.10 and 0.1 moved, unchanged, to
+  `docs/changelog/`.
+- Helpers that were byte-identical copies are one: `enabled()` and `installed_omp()` of the
+  contract tests, and `short()` of the voice crate.
+- CI's idle-memory step prints the hub's anonymous memory beside its resident memory.
 - `docs/measurements.md` has the binary after each of those three changes, why the panel images
   were left as they are, and what removing AWS-LC from the voice build gives (2.1 MB) and waits on
   (a `dimpl` release).
