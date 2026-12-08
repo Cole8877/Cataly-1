@@ -12,11 +12,11 @@
 
 mod support;
 
-use std::path::PathBuf;
 use std::time::Duration;
 
 use serde_json::Value;
 use support::TestHub;
+use support::contract::{enabled, installed_omp};
 use support::discord::{FakeDiscord, Gw};
 use support::model::{FakeModel, models_yml};
 
@@ -25,25 +25,6 @@ const OTHER: &str = "400000000000000002";
 const CH: &str = "600000000000000001";
 const OPS: &str = "600000000000000002";
 const WAIT: Duration = Duration::from_secs(120);
-
-fn enabled() -> bool {
-    let on = std::env::var("CATALY_CONTRACT_OMP").as_deref() == Ok("1");
-    if !on {
-        eprintln!("skipped: set CATALY_CONTRACT_OMP=1 to run the OMP contract suite");
-    }
-    on
-}
-
-fn installed_omp() -> PathBuf {
-    if let Some(path) = std::env::var_os("CATALY_CONTRACT_OMP_PATH") {
-        return PathBuf::from(path);
-    }
-    let path = std::env::var_os("PATH").expect("PATH");
-    std::env::split_paths(&path)
-        .map(|dir| dir.join("omp"))
-        .find(|p| p.is_file())
-        .expect("omp on PATH")
-}
 
 /// A hub whose lead runs stock OMP on the fake model and whose intake uses the fake Discord.
 fn hub(fake: &FakeDiscord, model: &FakeModel, discord_extra: &str) -> TestHub {

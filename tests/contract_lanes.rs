@@ -15,10 +15,10 @@
 
 mod support;
 
-use std::path::PathBuf;
 use std::time::Duration;
 
 use serde_json::{Value, json};
+use support::contract::{enabled, installed_omp};
 use support::model::{FakeModel, models_yml};
 use support::release::{
     V1, bump, command_link, hub_version, installed_hub, release, run, stop_hub, text,
@@ -27,25 +27,6 @@ use support::release::{
 use support::{BIN, TestHub};
 
 const WAIT: Duration = Duration::from_secs(90);
-
-fn enabled() -> bool {
-    let on = std::env::var("CATALY_CONTRACT_OMP").as_deref() == Ok("1");
-    if !on {
-        eprintln!("skipped: set CATALY_CONTRACT_OMP=1 to run the OMP contract suite");
-    }
-    on
-}
-
-fn installed_omp() -> PathBuf {
-    if let Some(path) = std::env::var_os("CATALY_CONTRACT_OMP_PATH") {
-        return PathBuf::from(path);
-    }
-    let path = std::env::var_os("PATH").expect("PATH");
-    std::env::split_paths(&path)
-        .map(|dir| dir.join("omp"))
-        .find(|p| p.is_file())
-        .expect("omp on PATH")
-}
 
 /// The isolated OMP profile (agent directory with the fake provider, work directory); removed with
 /// the hub's own sandbox when the test ends.

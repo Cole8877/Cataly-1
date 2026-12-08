@@ -19,6 +19,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use support::TestHub;
+use support::contract::enabled;
 use support::discord::FakeDiscord;
 use support::model::{FakeModel, models_yml};
 
@@ -27,14 +28,6 @@ const OWNER: &str = "400000000000000001";
 const CH: &str = "600000000000000001";
 const OPS: &str = "600000000000000002";
 const FLAGS: &str = "extra_flags = [\"--no-skills\", \"--no-rules\", \"--no-context-files\"]\n";
-
-fn enabled() -> bool {
-    let on = std::env::var("CATALY_CONTRACT_OMP").as_deref() == Ok("1");
-    if !on {
-        eprintln!("skipped: set CATALY_CONTRACT_OMP=1 to run the OMP contract suite");
-    }
-    on
-}
 
 fn installed_omp() -> PathBuf {
     if let Some(path) = std::env::var_os("CATALY_CONTRACT_OMP_PATH") {
