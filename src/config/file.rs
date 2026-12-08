@@ -583,6 +583,19 @@ mod tests {
     }
 
     #[test]
+    fn replace_single_line_value_keeps_only_its_trailing_comment() {
+        let before =
+            "[hub]\ncount = 1  # number\nnote = 'old#inside' # keep\nbare = 'only#value'\n";
+        let updated = set_rendered(before, "hub", "count", "2");
+        let updated = set_key(&updated, "hub", "note", "new");
+        let updated = set_key(&updated, "hub", "bare", "plain");
+        assert_eq!(
+            updated,
+            "[hub]\ncount = 2  # number\nnote = \"new\" # keep\nbare = \"plain\"\n"
+        );
+    }
+
+    #[test]
     fn set_key_reuses_table_headers_with_comments() {
         for header in [
             "[lead] # main",
