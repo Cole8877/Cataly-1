@@ -74,6 +74,9 @@
 - `docs/measurements.md` has the binary after each of those three changes, why the panel images
   were left as they are, and what removing AWS-LC from the voice build gives (2.1 MB) and waits on
   (a `dimpl` release).
+- CI's size limits for the two Linux targets follow the smaller binary (about 2 % above what the
+  run printed: linux-x64 21,080,984 bytes with voice and 12,384,656 without, linux-arm64
+  17,190,712 and 10,636,976). The macOS limits follow once `main` prints those targets.
 
 ## 0.2.12 (2026-12-08)
 
