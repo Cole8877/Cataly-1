@@ -8,6 +8,11 @@
   `telegram_answer`, `slack_answer`): one read of the waiting answers, one lookup of the room an
   answer goes to, one part's post, and an answer stored to its first part's post stored. Nothing
   else about answers changes.
+- Smaller release binaries. The bundled SQLite is built without the parts Cataly's store never
+  uses (full-text search, R-trees, SOUNDEX, the `dbstat` table, STAT4), and Cataly's own code is
+  compiled for size (`opt-level = "z"`): on linux-x64 the binary with voice goes from 23,528,312
+  to 21,827,096 bytes (-7.2 %). A wake costs the hub about 0.2 ms more (p50 2.8 to 3.0 ms; the
+  target is 5 ms). The store's file format and every query are as before.
 
 ### Internal
 
