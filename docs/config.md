@@ -787,7 +787,9 @@ This section is accepted with one warning and ignored, including all nested keys
 `cataly limits` is replaced by `omp usage` (for this version `cataly limits` runs it with a
 warning). Quota alert jobs and the ops
 panel's usage view remain. The panel reuses fetched usage for five minutes; quota jobs fetch
-fresh usage on each tick.
+fresh usage on each tick. While the lead is asleep or stopped and no work session is open, both
+reuse it until it is 15 minutes old (a quota job's `every`, if longer); `cataly job run` and the
+panel's refresh button still read as before.
 
 ## `[health]`
 

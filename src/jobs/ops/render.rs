@@ -199,6 +199,17 @@ impl Default for People {
     }
 }
 
+impl People {
+    /// Whether the hub rests: the lead asleep or stopped, no work session open and no session
+    /// live. An unreadable work list counts as open.
+    pub(crate) fn resting(&self) -> bool {
+        matches!(self.lead, LeadState::Asleep | LeadState::Stopped)
+            && self.work.is_empty()
+            && self.work_error.is_none()
+            && self.models.is_empty()
+    }
+}
+
 /// A worker's state in a few words. One that is not connected while its lost lanes wait for it is
 /// reconnecting; an idle one whose check answered is reachable.
 fn worker_state(w: &WorkerLine, lang: Language) -> &'static str {
