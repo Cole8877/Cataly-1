@@ -1091,3 +1091,45 @@ its fields; none needed the whole-entry fallback.
 
 Not measured: the hub itself with these reads (the figures are the functions on the owner's file,
 not a hub run), the musl release build, and a wake of Cataly end to end after the change.
+
+## The generic paths built once (2026-12-09, Linux x64, `--features voice`, stripped)
+
+Three pieces of code were compiled once for every type they were used with. Each now has one body
+behind a thin generic front; what they do is unchanged. Same machine, same source otherwise, the
+release profile as shipped:
+
+| Build | Bytes | Change |
+| --- | --- | --- |
+| `main` (`9c6e4393`) | 21,878,424 | |
+| + `Store::read` and `Supervisor::spawn` with their types erased | 21,230,616 | -647,808 |
+| + the relay pipeline's relay-independent part (`pipeline::Core`) | 20,960,920 | -269,696 |
+
+From their symbols the first two had been estimated at 0.3 to 0.4 MB together; the fall is
+larger. A read now boxes its closure and its result (two small allocations). The pipeline calls a relay through a vtable in the places that run
+once per request or answer (the answer room's lookup, the seen and done marks, the stop reply, the
+room's facts); posting an answer's parts is still compiled for each relay.
+
+Not done: the two embedded panel images (194,580 bytes together). They are already progressive
+JPEGs at quality 85 with 4:2:0 colour. A second lossy pass at quality 80 would save 70 KB (0.3 % of
+the binary) at a PSNR of 35 dB against the present files, on the owner's artwork.
+
+### AWS-LC in the voice build
+
+`aws-lc-rs` and `aws-lc-sys` (a C library built with cmake and NASM) come in through one edge:
+`str0m-rust-crypto 0.7.0` enables `dimpl`'s `rcgen` feature without condition, and `dimpl 0.9.0`
+makes its self-signed DTLS certificate with `rcgen` on `aws-lc-rs`. No feature of Cataly's can cut
+that edge, and supplying our own certificate does not remove the dependency (tried: 256 bytes
+larger). Everything else in the tree already runs on `ring` (HTTPS and WebSockets) or RustCrypto
+(SRTP, DAVE).
+
+The fix is merged upstream and not released: dimpl pull request 225 (merged 2026-12-07) makes the
+certificate through the selected crypto provider; str0m pull request 1222 waits for that release.
+A throwaway copy built with `dimpl` at that commit was 19,748,248 bytes, 2,130,176 fewer (-9.7 %),
+with no AWS-LC string left, and passed `transports` (23, real str0m-to-str0m DTLS handshakes) and
+`voice_hub` (23). Nineteen crates leave the lock file and seven come in (ML-KEM and SHA-3, all
+MIT or Apache-2.0). With that release the DTLS handshake of the GPT-Live WebRTC link moves from
+AWS-LC to RustCrypto; a live call has to be tried then. Cataly's side is a version bump.
+
+The doubled RustCrypto generations (40 crate pairs) wait on `davey` and `openmls`: only the
+`openmls 0.10` release candidates are wholly on the new generation, and `davey 0.2.0` is the
+newest `davey`.
