@@ -4,6 +4,8 @@
 
 ### Changes
 
+- If a work session's turn has already ended, the reply to a steering request tells the caller
+  to send the message without steering. The caller can reuse the same request ID.
 - `cataly status stats --json` shows where an answer's time goes, per relay (`discord_answer`,
   `telegram_answer`, `slack_answer`): one read of the waiting answers, one lookup of the room an
   answer goes to, one part's post, and an answer stored to its first part's post stored. Nothing
