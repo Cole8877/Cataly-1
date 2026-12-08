@@ -992,8 +992,9 @@ the file's first bytes rather than its extension, at most 8 MiB each (under Disc
 limit), uploaded under the matching extension so Discord shows them. A file that is missing,
 unreadable, too large or not a PNG or JPEG is not a configuration error: the embedded image is
 uploaded instead, the hub logs the reason once, and `cataly config check` names it as a warning.
-The files are read on each pass of the panel (at least every 30 seconds), so an image replaced on
-disk reaches the panel already posted, with its attachment uploaded again, within a minute; a
+The files are looked at on each pass of the panel (at least every 30 seconds) and read again when
+one changed on disk (another file, length or modification time), so an image replaced on disk
+reaches the panel already posted, with its attachment uploaded again, within a minute; a
 configuration change reaches it at the next pass after `cataly config reload` or a restart.
 
 **Alerts** are small embeds with the thumbnail, each kind at most once an hour and none while

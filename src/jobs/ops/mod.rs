@@ -26,7 +26,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::sync::{Mutex as AsyncMutex, Notify};
 
-use self::media::Media;
+use self::media::{Media, Stamp};
 use self::render::{Host, Issue, Level, Limit, Panel, People, Recent};
 use super::{Ctx, Jobs, JobsError};
 use crate::config::ops::{AlertKind, OpsSettings};
@@ -80,6 +80,8 @@ pub(crate) struct Ops {
     /// Why a configured panel image was not used, as last told: a reason is logged once, not on
     /// every pass.
     images: Mutex<Option<String>>,
+    /// The owner's images as last read, kept while their files stay as they were.
+    loaded: Mutex<Option<Loaded>>,
     /// Debug builds only: the panel waits for its people (fault point `people_late`).
     #[cfg(debug_assertions)]
     asked: Notify,
@@ -134,18 +136,37 @@ impl Ops {
     }
 
     /// The images the panel and its alerts upload: the owner's files from `[ops]`, else the
-    /// embedded artwork. Configured files are read off the async runtime, up to two images of 8 MiB
-    /// each on every pass. A file that cannot be used is told once, not on every pass.
-    async fn media(&self, settings: &OpsSettings) -> Media {
+    /// embedded artwork. Configured files are looked at off the async runtime on every pass and
+    /// read (up to two images of 8 MiB each) only when one changed on disk since the last read. A
+    /// file that cannot be used is told once, not on every pass.
+    async fn media(&self, settings: &OpsSettings) -> Arc<Media> {
         let (media, complaints) = if settings.banner.is_none() && settings.thumbnail.is_none() {
-            (Media::default(), Vec::new())
+            (Arc::default(), Vec::new())
         } else {
             let settings = settings.clone();
-            match tokio::task::spawn_blocking(move || Media::load(&settings)).await {
-                Ok(loaded) => loaded,
+            let kept = self.loaded().clone();
+            let read = tokio::task::spawn_blocking(move || {
+                let stamp = Stamp::of(&settings);
+                match kept {
+                    Some(kept) if kept.stamp == stamp => kept,
+                    _ => {
+                        let (media, complaints) = Media::load(&settings);
+                        Loaded {
+                            stamp,
+                            media: Arc::new(media),
+                            complaints,
+                        }
+                    }
+                }
+            });
+            match read.await {
+                Ok(loaded) => {
+                    *self.loaded() = Some(loaded.clone());
+                    (loaded.media, loaded.complaints)
+                }
                 Err(e) => {
                     log::warn("ops images not read", &[("error", &e.to_string())]);
-                    (Media::default(), Vec::new())
+                    (Arc::default(), Vec::new())
                 }
             }
         };
@@ -159,6 +180,18 @@ impl Ops {
         }
         media
     }
+
+    fn loaded(&self) -> std::sync::MutexGuard<'_, Option<Loaded>> {
+        self.loaded.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// The owner's images and what was said of them, for the files as `stamp` found them.
+#[derive(Clone)]
+struct Loaded {
+    stamp: Stamp,
+    media: Arc<Media>,
+    complaints: Vec<String>,
 }
 
 /// The ops room's own record: alerts, when each kind last posted, and the recent list.

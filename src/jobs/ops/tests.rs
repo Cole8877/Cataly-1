@@ -501,13 +501,39 @@ async fn a_bad_panel_image_is_told_once() {
     assert!(told.contains("banner.png"), "{told}");
     ops.media(&settings).await;
     assert_eq!(ops.images.lock().unwrap().as_deref(), Some(told.as_str()));
-    assert_eq!(ops.media(&OpsSettings::default()).await, Media::default());
+    assert_eq!(*ops.media(&OpsSettings::default()).await, Media::default());
     assert_eq!(*ops.images.lock().unwrap(), None, "image unset");
-    assert_eq!(ops.media(&settings).await, Media::default());
+    assert_eq!(*ops.media(&settings).await, Media::default());
     assert_eq!(ops.images.lock().unwrap().as_deref(), Some(told.as_str()));
     std::fs::write(&file, b"\x89PNG\r\n\x1a\n\x00").unwrap();
     assert_ne!(ops.media(&settings).await.banner.digest(), "");
     assert_eq!(*ops.images.lock().unwrap(), None, "used again");
+}
+
+/// The owner's image is read once and kept while its file stays as it was on disk; a file
+/// replaced there is read again on the next pass.
+#[tokio::test]
+async fn an_unchanged_panel_image_is_not_read_again() {
+    const FIRST: &[u8] = b"\x89PNG\r\n\x1a\n first";
+    const SECOND: &[u8] = b"\x89PNG\r\n\x1a\n the second, longer";
+    let ops = Ops::default();
+    let dir = crate::sys::fs::tests::scratch("ops-kept-image");
+    let file = dir.join("banner.png");
+    std::fs::write(&file, FIRST).unwrap();
+    let settings = OpsSettings {
+        banner: Some(file.clone()),
+        ..OpsSettings::default()
+    };
+    let first = ops.media(&settings).await;
+    assert_eq!(first.banner.bytes.as_ref(), FIRST);
+    assert!(
+        Arc::ptr_eq(&first, &ops.media(&settings).await),
+        "an unchanged file is not read again"
+    );
+    std::fs::write(&file, SECOND).unwrap();
+    let replaced = ops.media(&settings).await;
+    assert_eq!(replaced.banner.bytes.as_ref(), SECOND);
+    assert_ne!(replaced.banner.digest(), first.banner.digest());
 }
 
 /// An alert uses the owner's thumbnail; its resolved card shows the same image, already on the
