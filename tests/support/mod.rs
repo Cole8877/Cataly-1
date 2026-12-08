@@ -43,23 +43,31 @@ pub fn patience(limit: Duration) -> Duration {
     limit * factor
 }
 
-/// Runs `cmd` to its end. Linux refuses to start a program while any process holds it open for
+/// Linux refuses to start a program while any process holds it open for
 /// writing ("Text file busy"), and a program this test process wrote a moment ago (an installed
 /// fake) can be held so by a child another test thread is starting, until that child's exec closes
 /// its copy of the descriptor. Such a start is retried for up to 2 s.
-pub fn output_of(cmd: &mut Command) -> Output {
+fn retry_busy_executable<T>(mut start: impl FnMut() -> std::io::Result<T>) -> T {
     let deadline = Instant::now() + patience(Duration::from_secs(2));
     loop {
-        match cmd.output() {
+        match start() {
             Err(e)
                 if e.kind() == std::io::ErrorKind::ExecutableFileBusy
                     && Instant::now() < deadline =>
             {
                 std::thread::sleep(Duration::from_millis(10));
             }
-            out => return out.unwrap(),
+            result => return result.unwrap(),
         }
     }
+}
+
+pub fn output_of(cmd: &mut Command) -> Output {
+    retry_busy_executable(|| cmd.output())
+}
+
+pub fn spawn_of(cmd: &mut Command) -> Child {
+    retry_busy_executable(|| cmd.spawn())
 }
 
 /// The disabled pressure fixture in the default hub test configuration.

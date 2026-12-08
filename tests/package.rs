@@ -291,11 +291,11 @@ fn fake_manager(hub: &TestHub, name: &str, expect: &str, dir: &Path, builds: &[(
 }
 
 fn run_with(hub: &TestHub, program: &Path, args: &[&str]) -> Output {
-    with_env(hub, program)
-        .env("PATH", fake_path(hub))
-        .args(args)
-        .output()
-        .unwrap()
+    support::output_of(
+        with_env(hub, program)
+            .env("PATH", fake_path(hub))
+            .args(args),
+    )
 }
 
 fn extension_link(hub: &TestHub) -> PathBuf {
@@ -303,13 +303,13 @@ fn extension_link(hub: &TestHub) -> PathBuf {
 }
 
 fn start_package_hub(hub: &TestHub, binary: &Path) -> std::process::Child {
-    with_env(hub, binary)
-        .env("PATH", fake_path(hub))
-        .arg("hub")
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .unwrap()
+    support::spawn_of(
+        with_env(hub, binary)
+            .env("PATH", fake_path(hub))
+            .arg("hub")
+            .stdout(Stdio::null())
+            .stderr(Stdio::null()),
+    )
 }
 
 #[cfg(target_os = "linux")]
