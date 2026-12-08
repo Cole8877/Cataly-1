@@ -911,9 +911,8 @@ Not measured here: wake latency, CPU during a voice call, macOS, arm64 and the m
 
 ## What following pull requests costs in `gh` calls
 
-`an_unchanged_tick_spends_a_fixed_number_of_gh_calls_per_open_pr` (`tests/owner.rs`, fake `gh`):
-an unchanged tick with two open pull requests starts `gh` 13 times, one for the list and six for
-each pull request.
+On 0.2.12 (`tests/owner.rs`, fake `gh`) an unchanged tick with two open pull requests starts `gh`
+13 times, one for the list and six for each pull request.
 
 # Smaller release binary: SQLite's unused parts and `opt-level = "z"` (2026-12-09)
 
@@ -958,3 +957,65 @@ At the owner's config (a tick every 3 minutes) an unchanged hour is 20 probe cal
 reads of each open pull request (the 30-minute backstop, 12 calls each), in place of 120 calls for
 each open pull request. The probe's query ran against GitHub's API for two real pull requests
 (one open with two check runs, one merged with twenty) and answered every field its digest uses.
+
+# The answer path on the owner's hub, by stage (2026-12-09)
+
+`main` after the three sections above (`c67df3eb`), built here as `0.2.13-dev.1` and installed on
+the owner's hub from a locally signed folder. `discord_answer` in `cataly status stats --json`
+after seven answers to owner messages in a text channel:
+
+| Stage | p50 | Max | Samples |
+| --- | ---: | ---: | ---: |
+| `first_part`: an answer stored to its first part's post stored | 889 ms | 1,429 ms | 7 |
+| `room`: the read of the source message, for a thread started from it | 362 ms | 857 ms | 7 |
+| `post`: one part's post | 480 ms | 681 ms | 7 |
+| `read`: one read of the waiting answers from the session file (8.6 MB) | 0.25 ms (p90 60.5 ms) | 66.8 ms | 56 |
+
+`room`, `post` and three commits (17.4 ms each, baseline above) are the whole of `first_part`:
+362 + 480 + 52 = 894 ms. `read` is outside `first_part` (the clock starts once the answer is
+stored), and what it costs depends on the turn. The first read for a request parses the newest
+8 MiB; every later one starts at the request and parses from there to the end of the file, so it
+is cheap only while little follows the request. `replies` on the same session file an hour later
+(14.6 MB, one tool result of 3.7 MB written during a turn; test build at `opt-level = "s"`): 111 ms
+and then 0.0 ms for the last request in the file; 108 ms and then 105 ms on every read for the
+request whose turn holds the 3.7 MB entry; 117 ms and then 108-116 ms for a request 6 MB from the
+end. One such read grows the process by 11-15 MB (each line becomes a JSON value). The hub's
+resident memory went from 30 MB to 69 MB in the minute that entry was written and a work session
+opened (glibc build, `MALLOC_ARENA_MAX=1`), and its `read` over that hour was p50 2.1 ms, p90
+48.7 ms, p99 128.6 ms (287 reads). Not done here: reading only what was appended since the last
+read, and only the fields used.
+
+One answer of Discord's API that Cloudflare does not answer itself (`GET /api/v10/users/@me`
+without a token: a 401 with `cf-cache-status: BYPASS`; `curl`, five runs): 250-278 ms on a new
+connection, of which connecting and TLS are 24-34 ms, and 226-241 ms for a second and third request
+on the same connection. The baseline's 9.9 ms on a kept connection was `GET /gateway`, which the
+edge in Seoul answers. So a REST call from this machine costs about 230 ms of round trip to
+Discord whatever the hub does, and keeping a connection open would take about 30 ms off each
+call (6 % of `post`), not the 45 ms the baseline assumed.
+
+# No read of the source message when the Gateway shows no thread (2026-12-09)
+
+The same hub with that change, built as `0.2.13-dev.2` (`f3f67871`), after twelve answers:
+
+| Stage | Before, 7 answers | After, 12 answers |
+| --- | ---: | ---: |
+| `first_part`, p50 | 889 ms | 463 ms (-48 %) |
+| `first_part`, max | 1,429 ms | 813 ms |
+| `room`, p50 | 362 ms | 0.004 ms |
+| `room`, max | 857 ms | 411 ms |
+| `post`, p50 | 480 ms | 428 ms |
+
+Eleven of the twelve lookups read nothing. The twelfth (411 ms) was the request a work session's
+thread was made from 17 s before the answer: the Gateway showed that thread, so the source message
+was read as before, the thread was found to be the work session's, and the pointer went to the
+channel as it does on 0.2.12. No answer went to another room than 0.2.12 would have chosen. The
+Gateway session was not replaced in that hour (one resume, after the last answer).
+
+`gh` starts in that same hour (not an idle one: the owner wrote fifteen messages and a work
+session ran): 64 in 57 minutes, where the idle baseline was 192 an
+hour. An idle hour was not measured.
+
+Not measured: the same on a release build (both were glibc builds made here, not the musl release
+build), Telegram and Slack (the stages are recorded for them, the owner uses neither), and an
+answer to a request from which the owner started a thread by hand (the fake Discord's tests cover
+it; the owner's messages did not include one).

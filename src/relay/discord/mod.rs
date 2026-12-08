@@ -24,6 +24,7 @@ pub(crate) mod intake;
 pub(crate) mod questions;
 pub(crate) mod rooms;
 pub(crate) mod tap;
+pub(crate) mod threadless;
 pub(crate) mod threads;
 pub(crate) mod types;
 
