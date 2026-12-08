@@ -972,9 +972,18 @@ after seven answers to owner messages in a text channel:
 | `read`: one read of the waiting answers from the session file (8.6 MB) | 0.25 ms (p90 60.5 ms) | 66.8 ms | 56 |
 
 `room`, `post` and three commits (17.4 ms each, baseline above) are the whole of `first_part`:
-362 + 480 + 52 = 894 ms. The slow `read` is the first one for a request, which parses the newest
-8 MiB once; it runs when the request is handed over, not when its answer arrives, and every later
-read starts at the request (0.25 ms).
+362 + 480 + 52 = 894 ms. `read` is outside `first_part` (the clock starts once the answer is
+stored), and what it costs depends on the turn. The first read for a request parses the newest
+8 MiB; every later one starts at the request and parses from there to the end of the file, so it
+is cheap only while little follows the request. `replies` on the same session file an hour later
+(14.6 MB, one tool result of 3.7 MB written during a turn; test build at `opt-level = "s"`): 111 ms
+and then 0.0 ms for the last request in the file; 108 ms and then 105 ms on every read for the
+request whose turn holds the 3.7 MB entry; 117 ms and then 108-116 ms for a request 6 MB from the
+end. One such read grows the process by 11-15 MB (each line becomes a JSON value). The hub's
+resident memory went from 30 MB to 69 MB in the minute that entry was written and a work session
+opened (glibc build, `MALLOC_ARENA_MAX=1`), and its `read` over that hour was p50 2.1 ms, p90
+48.7 ms, p99 128.6 ms (287 reads). Not done here: reading only what was appended since the last
+read, and only the fields used.
 
 One answer of Discord's API that Cloudflare does not answer itself (`GET /api/v10/users/@me`
 without a token: a 401 with `cf-cache-status: BYPASS`; `curl`, five runs): 250-278 ms on a new
