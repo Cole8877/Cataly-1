@@ -37,6 +37,8 @@ The ops panel and `cataly status [area]` show the same state. Areas are `hub` (t
 `chat`, `work`, `discord`, `telegram`, `slack`, `voice`, `jobs`, `workers`, and `stats`.
 Use `cataly status work [key] --all` to include closed sessions, and `--json` for structured data.
 `cataly health` diagnoses problems; `cataly status --install` checks the installation.
+A work session's line also shows its todo progress and how full its context window is, as OMP last
+reported them (`progress` in `--json`); `cataly status chat` shows the same for Cataly's session.
 `cataly status work <key>` shows original pending dialog IDs and short titles. Read one complete prompt
 with `cataly status work <key> --dialog <id>` (JSON, read in bounded pages), then answer with
 `cataly work answer <key> <dialog-id> '<JSON answer>'` when a question card is unavailable.

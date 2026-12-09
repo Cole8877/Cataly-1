@@ -795,6 +795,57 @@ fn a_refused_goal_warns_and_the_lane_runs() {
     hub.stop();
 }
 
+/// A work session's status shows the todo progress and context use OMP reported once its turn
+/// ended, and none while OMP reports none.
+#[test]
+fn status_shows_the_progress_omp_reported_after_a_turn() {
+    let (mut hub, _) = lane_hub("");
+    start(&mut hub);
+    open(&hub, "p-1", &json!({}));
+    let rec = hub.until(WAIT, || {
+        let rec = record(&hub, "p-1");
+        (rec["agent"] == "idle").then_some(rec)
+    });
+    let file = PathBuf::from(rec["session_file"].as_str().unwrap());
+    let line = || String::from_utf8(hub.cli(&["status", "work", "p-1"]).stdout).unwrap();
+    assert!(rec["progress"].is_null(), "{rec}");
+    assert!(!line().contains("| todos"), "{}", line());
+    hub.fixture(
+        "omp",
+        "progress",
+        Some(
+            r#""todoPhases":[{"name":"Parse","tasks":[{"content":"Read the shape","status":"completed"},{"content":"Write the parser","status":"in_progress"},{"content":"Test it","status":"pending"}]}],"contextUsage":{"tokens":84500,"contextWindow":200000,"percent":42.25}"#,
+        ),
+    );
+    // The status reads the snapshot of OMP's latest readback, which follows the turn's end.
+    let turn = |text: &str, progress: &Value| {
+        lane(&hub, "send", &json!({ "key": "p-1", "text": text })).unwrap();
+        hub.until(WAIT, || {
+            std::fs::read_to_string(&file)
+                .unwrap()
+                .contains(text)
+                .then_some(())
+        });
+        hub.until(WAIT, || {
+            let rec = record(&hub, "p-1");
+            (rec["agent"] == "idle" && rec["progress"] == *progress).then_some(())
+        });
+    };
+    turn(
+        "Go on with the parser",
+        &json!({ "todos": { "done": 1, "total": 3, "current": "Write the parser" }, "context_percent": 42 }),
+    );
+    assert!(
+        line().contains("| todos 1/3 (Write the parser), context 42% |"),
+        "{}",
+        line()
+    );
+    hub.fixture("omp", "progress", None);
+    turn("Carry on", &Value::Null);
+    assert!(!line().contains("| todos"), "{}", line());
+    hub.stop();
+}
+
 /// Plan §7: a long answer to a lane's dialog is judged by the dialog, not by its size (answers
 /// over 64 KiB were refused before 0.2.9).
 #[test]
