@@ -315,11 +315,13 @@ impl<R: Runtime> Lanes<R> {
                 continue;
             };
             let status = ThreadStatus::of(rec.state);
+            let confirm = rec.awaiting_owner().map(|(id, _)| id.to_string());
             counts.work.push(crate::jobs::ops::render::work::Line {
                 key: rec.key,
                 run: rec.run_id,
                 title: rec.title,
                 status,
+                confirm,
             });
             if status == ThreadStatus::Working {
                 counts.running += 1;
@@ -332,6 +334,8 @@ impl<R: Runtime> Lanes<R> {
                 on.1 += usize::from(rec.lost.is_some());
             }
         }
+        // What waits on the owner comes first, where the panel shows it.
+        counts.work.sort_by_key(|line| line.confirm.is_none());
         counts.models = self
             .live_map()
             .values()

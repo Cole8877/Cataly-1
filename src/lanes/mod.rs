@@ -2539,12 +2539,14 @@ mod tests {
                     run: running.run_id,
                     title: running.title,
                     status: ThreadStatus::Working,
+                    confirm: None,
                 },
                 Line {
                     key: waiting.key,
                     run: waiting.run_id,
                     title: waiting.title,
                     status: ThreadStatus::NeedsYou,
+                    confirm: None,
                 },
             ]
         );

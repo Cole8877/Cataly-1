@@ -1268,12 +1268,13 @@ impl<T: Runtime> Intake<T> {
         if press.custom_id == models::OPEN || press.custom_id.starts_with("ops:model:") {
             return self.model_press(press, lang).await;
         }
-        if press
-            .custom_id
-            .starts_with(crate::jobs::ops::render::work::STOP)
-            || press
-                .custom_id
-                .starts_with(crate::jobs::ops::render::work::LIST)
+        if [
+            crate::jobs::ops::render::work::STOP,
+            crate::jobs::ops::render::work::CONFIRM,
+            crate::jobs::ops::render::work::LIST,
+        ]
+        .iter()
+        .any(|prefix| press.custom_id.starts_with(prefix))
         {
             return self.work_press(press, lang).await;
         }

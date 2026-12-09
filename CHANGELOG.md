@@ -45,6 +45,11 @@
   example `note must be one line of 1 to 300 characters; and no model: give one or set [work]
   model`), where it named the first only and Cataly found the next by calling again. A call with
   one fault is refused in the same words as before, and a refused call still opens nothing.
+- A work session whose checks passed and that waits only for your confirmation says so: its status
+  ends with `주인님 확인 대기` (`awaiting the owner's confirmation`), `lane status` gives what you
+  confirm as `awaiting_owner`, and its line on the ops panel's work-session list comes first with
+  ✅ 확인 (Confirm) in place of Stop. The button does what the proof card's 정리 (Finish) does, and
+  only you can press it.
 
 ### Fixes
 
@@ -53,7 +58,7 @@
   waiting for your confirmation could never be closed that way, and one whose checks passed
   could fail later, for example a check of an open pull request once you merged it. Now the
   recorded proof stands. While your confirmation is pending, the close says so and names the
-  proof card's button or your own message. A proof that passed closes with only
+  proof card's button, the ops panel's or your own message. A proof that passed closes with only
   unsent work checked again. A work session that never submitted runs its checks as before, and
   the owner's word still overrides failing checks. A pending owner item reads `owner confirmation: …`
   (`주인님 확인: …` on the card) instead of `owner owner confirmation: …`.

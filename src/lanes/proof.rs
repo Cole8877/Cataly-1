@@ -187,6 +187,17 @@ impl Record {
         }
     }
 
+    /// The current submission's ID and what the owner confirms, while only he keeps it open.
+    pub(crate) fn awaiting_owner(&self) -> Option<(&str, String)> {
+        match self.standing() {
+            Standing::Owner(results) => self
+                .submissions
+                .last()
+                .map(|s| (s.id.as_str(), owner_items(results))),
+            _ => None,
+        }
+    }
+
     fn submission(&mut self) -> Result<&mut Submission, String> {
         self.submissions
             .last_mut()
@@ -596,5 +607,23 @@ impl<R: Runtime> Lanes<R> {
         self.save(&rec, Some(rev), Some(outcome.into())).await?;
         self.dialogs_changed();
         Ok(outcome.into())
+    }
+
+    /// The owner's confirmation from the ops panel: the open work session whose submission `id`
+    /// awaits him finishes as with the proof card's button.
+    pub(crate) async fn confirm_proof(&self, id: &str) -> Result<String, String> {
+        let rows = self
+            .env
+            .store
+            .read(|r| r.lanes(true))
+            .await
+            .map_err(|e| e.to_string())?;
+        let key = rows
+            .into_iter()
+            .filter_map(|row| serde_json::from_str::<Record>(&row.record).ok())
+            .find(|rec| rec.awaiting_owner().is_some_and(|(at, _)| at == id))
+            .map(|rec| rec.key)
+            .ok_or("this submission is no longer awaiting confirmation")?;
+        self.answer_proof(&key, id, true).await
     }
 }
