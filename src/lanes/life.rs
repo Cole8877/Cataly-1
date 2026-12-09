@@ -567,7 +567,10 @@ impl<R: Runtime> Lanes<R> {
                     },
                 ),
         );
-        Ok(format!("closed {}", intent.outcome))
+        Ok(super::preservation::close_answer(
+            &intent.outcome,
+            &rec.receipt,
+        ))
     }
 
     /// How many lanes other than `rec` are open on `thread` (closed lanes of any outcome do not

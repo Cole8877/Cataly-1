@@ -28,6 +28,13 @@
 
 ### Changes
 
+- A closed work session's worktree that only build output keeps can be removed by asking. A
+  close has always kept a worktree with ignored files, so every session that built something
+  left its worktree behind for good, with a reason that did not say why. The close now says when
+  ignored files are all that keeps a worktree and names them, and Cataly asks you; on your own
+  message it removes the worktree with them (`work.clean`). Nothing else changes: the close
+  itself still deletes no ignored file, and uncommitted, untracked or unpushed work, uncertain
+  input, and a session that is open or was stopped keep their worktree whatever you say.
 - A quota job says when OMP dropped a login. OMP removes an OAuth login by itself when its refresh
   fails or the provider revokes it, and until now only failing sessions showed it. `omp usage`
   already lists such logins; the job now sends `quota.login_expired` once for each (provider and

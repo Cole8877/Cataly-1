@@ -4738,6 +4738,84 @@ fn completed_close_preserves_ignored_files() {
     hub.stop();
 }
 
+/// A close keeps a worktree that only ignored files keep and names it and them in its answer.
+/// `work.clean` removes it with them on the owner's own message: not without one, not on someone
+/// else's words, and never a worktree with an untracked file or one of an open session.
+#[test]
+fn owner_word_cleans_a_worktree_only_ignored_files_keep() {
+    let (fake, mut hub, work) = discord_lane_hub();
+    let repo = pushed_repo(&work);
+    let (cache, mixed, live) = (
+        work.join("cache-tree"),
+        work.join("mixed-tree"),
+        work.join("live-tree"),
+    );
+    for (key, tree) in [("cache-only", &cache), ("mixed", &mixed), ("live", &live)] {
+        let worktree = json!({"path": tree, "branch": format!("{key}-work"), "base": "HEAD"});
+        open(&hub, key, &json!({"cwd": repo, "worktree": worktree}));
+        std::fs::write(tree.join("ignored.txt"), "build output").unwrap();
+    }
+    std::fs::write(mixed.join("notes.txt"), "untracked work").unwrap();
+    let close = |key: &str| {
+        let closed = lane(&hub, "close", &json!({"key": key, "note": "done"})).unwrap();
+        closed.as_str().unwrap().to_string()
+    };
+    let closed = close("cache-only");
+    assert!(
+        closed.contains(cache.to_str().unwrap()) && closed.contains("ignored.txt"),
+        "{closed}"
+    );
+    assert_eq!(close("mixed"), "closed completed");
+    assert!(cache.join("ignored.txt").exists() && mixed.join("ignored.txt").exists());
+
+    let clean = |key: &str| json!({"op": "work.clean", "key": key});
+    lane(&hub, "clean", &json!({"key": "cache-only"})).unwrap_err();
+    let (mut bridge, meta) = lead_bridge(&hub);
+    let session = &meta["session"];
+    let words = owner_says(
+        &fake,
+        &hub,
+        800_000_000_000_002_001,
+        "delete the build caches of cache-only, mixed and live",
+    );
+    for (n, message) in [&words.stranger, &words.forward, &words.quoted]
+        .into_iter()
+        .enumerate()
+    {
+        let mut input = clean("cache-only");
+        input["message"] = json!(message);
+        let (why, error) = lead_tool(&mut bridge, session, &format!("clean-data-{n}"), input);
+        assert!(error, "{why}");
+        assert!(cache.join("ignored.txt").exists(), "{why}");
+    }
+    let own = |key: &str| {
+        let mut input = clean(key);
+        input["message"] = json!(words.own);
+        input
+    };
+    let (why, error) = lead_tool(&mut bridge, session, "clean-live", own("live"));
+    assert!(error && live.join("ignored.txt").exists(), "{why}");
+    let (why, error) = lead_tool(&mut bridge, session, "clean-mixed", own("mixed"));
+    assert!(!error && why.contains("kept"), "{why}");
+    assert_eq!(
+        std::fs::read_to_string(mixed.join("notes.txt")).unwrap(),
+        "untracked work"
+    );
+    // One message cleans one session once: it does not reach the same worktree again later.
+    std::fs::remove_file(mixed.join("notes.txt")).unwrap();
+    let (why, error) = lead_tool(&mut bridge, session, "clean-mixed-again", own("mixed"));
+    assert!(error && why.contains("once per owner message"), "{why}");
+    assert!(mixed.join("ignored.txt").exists(), "{why}");
+    let (why, error) = lead_tool(&mut bridge, session, "clean-cache", own("cache-only"));
+    assert!(!error, "{why}");
+    assert!(!cache.exists(), "{why}");
+    let rec = record(&hub, "cache-only");
+    assert!(rec["receipt"].to_string().contains("ignored.txt"), "{rec}");
+    let history = lane(&hub, "history", &json!({"key": "cache-only"})).unwrap();
+    assert!(history.to_string().contains(&words.own), "{history}");
+    hub.stop();
+}
+
 #[test]
 fn completed_close_removes_clean_worktree() {
     let (mut hub, work) = lane_hub("");
