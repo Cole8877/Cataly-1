@@ -155,6 +155,10 @@
   run printed: linux-x64 21,080,984 bytes with voice and 12,384,656 without, linux-arm64
   17,190,712 and 10,636,976), and for the two macOS targets what `main` printed after it
   (darwin-arm64 16,140,688 and 9,560,992, darwin-x64 19,564,488 and 11,213,624).
+- CI's `cargo deny` job counts the packages the default and the voice build link on each
+  release target (88 and 256 on linux-x64 today) and fails when a count passes its ceiling in
+  `scripts/dependency-ceilings`; a pull request that adds a dependency raises the ceiling and says
+  why.
 
 ## 0.2.12 (2026-12-08)
 

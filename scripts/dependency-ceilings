@@ -1,0 +1,11 @@
+# The most packages each build may link on each release target (scripts/dependency-count.sh).
+# A pull request that adds a package raises its lines here and says why; one that removes
+# packages lowers them. One line per build and target: <build> <target> <ceiling>.
+default linux-x64 88
+default linux-arm64 88
+default darwin-arm64 92
+default darwin-x64 92
+voice linux-x64 256
+voice linux-arm64 255
+voice darwin-arm64 258
+voice darwin-x64 259
