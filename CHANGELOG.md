@@ -19,6 +19,12 @@
   written from now on names those.
 - A release supports an update straight from the two releases before it, and a rollback to them
   (`CONTRIBUTING.md`). For this one those are 0.2.11 and 0.2.12; 0.2.10 is no longer among them.
+- The cleanup of an ops panel posted as an embed before 0.2.9 is gone, and with it one store read
+  on every panel pass.
+- `cataly rollback` no longer rewrites the config into 0.2.10's setting names (`[lead]`, `[lanes]`,
+  `lane_threads`) or leaves a `config.toml.before-rollback-*` copy. The supported targets, 0.2.11
+  and 0.2.12, read the current names. A config the target rejects is refused as before, and
+  rollback never edits the file.
 
 ### Changes
 
@@ -74,6 +80,12 @@
 - `cataly status stats` tells the hub's own data apart in its memory (`anon_bytes` in `--json`):
   most of an idle hub's resident memory is pages of the program file, which nothing the hub keeps
   can change. Linux only; macOS does not tell.
+- Less memory held. The store's page caches are halved (1 MiB for the writer, 256 KiB for each
+  reader; long use ends with about 1.4 MB less of the hub's own data, at the same speed). And for a
+  hub built from source, whose glibc kept every large buffer it had once freed (18 MB after the
+  backup job read one 15 MB file), the service unit pins glibc's two thresholds
+  (`MALLOC_MMAP_THRESHOLD_`, `MALLOC_TRIM_THRESHOLD_`) beside the one arena it already set: the
+  same tick now leaves 3 MB. The released binaries are linked against musl and were not affected.
 - The release binary is smaller again: on linux-x64 with voice, 20,960,920 bytes where `main`
   built 21,878,424 (-4.2 %). Store reads, supervised hub tasks and the part of the relay pipeline
   that does not depend on the relay are each built once, where every caller, task and relay had
@@ -110,6 +122,10 @@
   contract tests, and `short()` of the voice crate.
 - `docs/measurements.md` has the soak run on 0.2.12 and on `main` the same day (the same rise,
   no descriptor, thread or task kept) and what wakes the idle hub, thread by thread.
+- The hub's status reply no longer carries `quota_gate`, which only `cataly update` of 0.2.3 and
+  older read; 0.2.11 and 0.2.12 default it when it is absent.
+- `docs/measurements.md` has the hub's memory on the released (musl) build and on a glibc build
+  under three allocator settings.
 - CI's idle-memory step prints the hub's anonymous memory beside its resident memory and holds
   the Linux targets to a limit for it (half again above the first figures: 3,140 kB on linux-x64,
   3,488 kB on linux-arm64). `DESIGN.md` 2.3 names it as the figure to judge a change to what the
