@@ -1222,16 +1222,31 @@ No change kept more memory with use: the two runs rise alike, and nothing else m
 itself is older than both (it is the allocator keeping freed memory, "Heap slope" above) and is
 larger than the 2026-11-26 run recorded there (13.2 MiB at 2000 iterations).
 
-The weekly soak workflow (`.github/workflows/soak.yml`, `CONTRIBUTING.md`) holds this slope to
-11,000 KiB per 1000 iterations (`CATALY_SOAK_ANON_KIB`): about twice the 5,368 KiB above, so the
-noise of a shared runner and the allocator's steps pass, and memory each iteration keeps does not.
-
 The idle hub's wakes, counted per thread over two minutes on the owner's hub (Cataly awake and
 idle, no work session): 6.6 a second in all, 1.0 from the stall detector's thread, 5.4 from the
 two runtime threads, 0.2 from the store's writer; 0.08 s of CPU in those two minutes, 2.4 s an
 hour. Of the timers once listed to trim, the two that tick every second are the stall detector and
 the heartbeat it watches, which have to stay apart to detect anything, and the others (every 30 or
 60 s) are under 0.2 wakes a second together. They are left as they are.
+
+## Soak with the service unit's allocator settings (2026-12-10, Linux x64, release build)
+
+`hub_soak`, 2000 iterations as above, run twice in a row on the same machine with the settings the
+service unit gives the hub: `MALLOC_ARENA_MAX=1`, `MALLOC_MMAP_THRESHOLD_=131072`,
+`MALLOC_TRIM_THRESHOLD_=131072` (glibc 2.39), on `8500a93b` with the soak's budget added:
+
+| Measure | First run | Second run |
+| --- | --- | --- |
+| Anonymous memory at 1000 / 1400 / 2000 iterations | 6.2 / 6.3 / 6.5 MiB | 6.2 / 6.4 / 6.5 MiB |
+| Its slope after the warm-up, per 1000 iterations | 972 KiB | 834 KiB |
+| Resident at 2000 iterations | 17.8 MiB | 17.7 MiB |
+| Descriptors, threads, live tasks | 31-32, 14, 43-44 | 31-32, 14, 43-47 |
+| Time | 192 s | 172 s |
+
+With these settings the slope is under a fifth of the 2026-12-09 runs above, which record none of
+them. The weekly soak workflow (`.github/workflows/soak.yml`) runs with the same settings and holds
+the slope to about three times the larger of these two (`CATALY_SOAK_ANON_KIB`), for the noise of a
+shared runner; a GitHub runner itself has not been measured.
 
 ## Memory by allocator (2026-12-09, Linux x64)
 
