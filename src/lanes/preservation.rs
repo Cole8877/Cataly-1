@@ -143,6 +143,29 @@ impl<R: Runtime> Lanes<R> {
         self.remove(rec, path, Authority::Intent).await.map(drop)
     }
 
+    /// A close's removals: one receipt line for each owned worktree. A removed path leaves the
+    /// record, so a later worktree at that place is not this session's.
+    pub(super) async fn remove_worktrees(&self, rec: &mut Record) -> Vec<String> {
+        self.remove_each(rec, Authority::Intent).await
+    }
+
+    async fn remove_each(&self, rec: &mut Record, authority: Authority) -> Vec<String> {
+        let mut lines = Vec::with_capacity(rec.worktrees.len());
+        let mut kept = Vec::with_capacity(rec.worktrees.len());
+        for path in &rec.worktrees {
+            lines.push(match self.remove(rec, path, authority).await {
+                Ok(gone) if gone.is_empty() => format!("worktree {path} removed"),
+                Ok(gone) => format!("worktree {path} removed with its ignored files ({gone})"),
+                Err(e) => {
+                    kept.push(path.clone());
+                    format!("worktree {path} kept: {e}")
+                }
+            });
+        }
+        rec.worktrees = kept;
+        lines
+    }
+
     /// `work.clean`: on the owner's word, removes a closed, completed session's kept worktrees
     /// whose only leftovers are ignored files, which go with them. Every other reason to keep a
     /// worktree still keeps it.
@@ -158,21 +181,9 @@ impl<R: Runtime> Lanes<R> {
             return Err("the work session has no worktree".into());
         }
         crate::hub::owner::once(&self.env.store, owner, &format!("work.clean:{key}")).await?;
-        let mut lines = Vec::with_capacity(rec.worktrees.len());
-        let mut kept = Vec::with_capacity(rec.worktrees.len());
-        for path in &rec.worktrees {
-            let done = self.remove(&rec, path, Authority::OwnerDiscardsIgnored);
-            lines.push(match done.await {
-                Ok(gone) if gone.is_empty() => format!("worktree {path} removed"),
-                Ok(gone) => format!("worktree {path} removed with its ignored files ({gone})"),
-                Err(e) => {
-                    kept.push(path.clone());
-                    format!("worktree {path} kept: {e}")
-                }
-            });
-        }
-        // A removed path is no longer this session's: a later worktree there is someone else's.
-        rec.worktrees = kept;
+        let lines = self
+            .remove_each(&mut rec, Authority::OwnerDiscardsIgnored)
+            .await;
         rec.receipt.extend(lines.iter().cloned());
         let note = format!("cleaned; owner {}: {}", owner.tag(), owner.text);
         self.save(&rec, Some(rev), Some(note)).await?;
@@ -238,7 +249,7 @@ impl<R: Runtime> Lanes<R> {
             Some(ignored) if authority == Authority::OwnerDiscardsIgnored => {
                 // Its commits are on no remote of this checkout and no listing here shows them.
                 if git::holds_repository(&place, dir, limit).await? {
-                    return Err("an ignored folder holds a Git repository of its own".into());
+                    return Err("a Git repository of its own lies inside it".into());
                 }
                 ignored
             }
@@ -295,6 +306,7 @@ impl<R: Runtime> Lanes<R> {
             let Record {
                 key,
                 state,
+                outcome,
                 cwd,
                 worktrees,
                 worker,
@@ -305,7 +317,12 @@ impl<R: Runtime> Lanes<R> {
                 continue;
             }
             let closed = matches!(state, State::Closed);
-            for used in std::iter::once(&cwd).chain(worktrees.iter().filter(|p| *p != &cwd)) {
+            // Finished work no longer runs in its folder; what it kept is in its list.
+            let done = closed && outcome.as_deref() == Some("completed");
+            let places = std::iter::once(&cwd)
+                .filter(|_| !done)
+                .chain(worktrees.iter().filter(|p| done || *p != &cwd));
+            for used in places {
                 let real = if closed {
                     // Its place may be gone, and a worker is not asked about every old session:
                     // the path as recorded counts, resolved here when it is here.

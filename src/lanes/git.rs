@@ -45,22 +45,18 @@ pub(super) async fn git(
 }
 
 /// Whether a Git repository of its own lies anywhere below the checkout `dir`: a `.git` entry
-/// deeper than the checkout's own. Git lists such a repository as one folder and never looks at
-/// its commits. A search that cannot finish is an error.
+/// other than the checkout's own, or a bare repository (a `HEAD` file beside `objects` and
+/// `refs`). Git lists such a repository as one folder and never looks at its commits. A search
+/// that cannot finish is an error.
 pub(super) async fn holds_repository(
     place: &Place,
     dir: &Path,
     limit: Duration,
 ) -> Result<bool, String> {
     let line = [
-        "find",
-        ".",
-        "-mindepth",
-        "2",
-        "-name",
-        ".git",
+        "find", ".", "-path", "./.git", "-prune", "-o", "(", "-name", ".git", "-o", "-name",
+        "HEAD", "-type", "f", "-execdir", "test", "-d", "objects", "-a", "-d", "refs", ";", ")",
         "-print",
-        "-quit",
     ]
     .map(str::to_string);
     let done = place

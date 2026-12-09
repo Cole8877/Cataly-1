@@ -35,8 +35,9 @@
   message it removes the worktree with them (`work.clean`). Nothing else changes: the close
   itself still deletes no ignored file, and uncommitted, untracked or unpushed work, uncertain
   input, and a session that is open or was stopped keep their worktree whatever you say. So do
-  an ignored folder with a Git repository of its own inside and a folder another work session,
-  open or closed, also names.
+  a worktree with a Git repository of its own inside and one where another work session runs,
+  was stopped, or finished and kept it. A work session's record no longer lists a worktree once
+  it is removed (`cataly status work` showed the old path).
 - A quota job says when OMP dropped a login. OMP removes an OAuth login by itself when its refresh
   fails or the provider revokes it, and until now only failing sessions showed it. `omp usage`
   already lists such logins; the job now sends `quota.login_expired` once for each (provider and

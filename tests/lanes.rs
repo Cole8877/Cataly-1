@@ -4843,7 +4843,14 @@ fn owner_word_keeps_a_nested_repository_and_another_sessions_place() {
     std::fs::write(shared.join("ignored.txt"), "the reader's output").unwrap();
     open(&hub, "reader", &json!({"cwd": shared, "look_only": true}));
     lane(&hub, "stop", &json!({"key": "reader", "reason": "paused"})).unwrap();
-    for key in ["nested", "shared"] {
+    // A bare repository has no `.git` entry at all.
+    let bare = work.join("bare-tree");
+    let worktree = json!({"path": bare, "branch": "bare-work", "base": "HEAD"});
+    open(&hub, "bare", &json!({"cwd": repo, "worktree": worktree}));
+    let mirror = bare.join("ignored.txt/mirror.git");
+    std::fs::create_dir_all(&mirror).unwrap();
+    git(&mirror, &["init", "-q", "--bare"]);
+    for key in ["nested", "shared", "bare"] {
         lane(&hub, "close", &json!({"key": key, "note": "done"})).unwrap();
     }
 
@@ -4854,7 +4861,11 @@ fn owner_word_keeps_a_nested_repository_and_another_sessions_place() {
         800_000_000_000_003_001,
         "delete the build caches of nested and shared",
     );
-    for (key, why_kept) in [("nested", "repository"), ("shared", "reader")] {
+    for (key, why_kept) in [
+        ("nested", "repository"),
+        ("shared", "reader"),
+        ("bare", "repository"),
+    ] {
         let input = json!({"op": "work.clean", "key": key, "message": words.own});
         let (said, error) = lead_tool(&mut bridge, &meta["session"], key, input);
         assert!(
@@ -4870,6 +4881,45 @@ fn owner_word_keeps_a_nested_repository_and_another_sessions_place() {
         std::fs::read_to_string(shared.join("ignored.txt")).unwrap(),
         "the reader's output"
     );
+    assert!(mirror.join("HEAD").exists());
+    hub.stop();
+}
+
+/// A session whose close removed its worktree no longer claims the place: a later session's
+/// worktree there is cleaned on the owner's word.
+#[test]
+fn a_place_freed_by_a_close_is_cleaned_for_its_next_session() {
+    let (fake, mut hub, work) = discord_lane_hub();
+    let repo = pushed_repo(&work);
+    let tree = work.join("reused-tree");
+    let worktree = |branch: &str| json!({"path": tree, "branch": branch, "base": "HEAD"});
+    open(
+        &hub,
+        "first",
+        &json!({"cwd": repo, "worktree": worktree("first-work")}),
+    );
+    lane(&hub, "close", &json!({"key": "first", "note": "done"})).unwrap();
+    assert!(!tree.exists());
+    assert_eq!(record(&hub, "first")["worktrees"], json!([]));
+    open(
+        &hub,
+        "second",
+        &json!({"cwd": repo, "worktree": worktree("second-work")}),
+    );
+    std::fs::write(tree.join("ignored.txt"), "build output").unwrap();
+    lane(&hub, "close", &json!({"key": "second", "note": "done"})).unwrap();
+    assert!(tree.join("ignored.txt").exists());
+
+    let (mut bridge, meta) = lead_bridge(&hub);
+    let words = owner_says(
+        &fake,
+        &hub,
+        800_000_000_000_004_001,
+        "delete the build cache of second",
+    );
+    let input = json!({"op": "work.clean", "key": "second", "message": words.own});
+    let (said, error) = lead_tool(&mut bridge, &meta["session"], "clean-second", input);
+    assert!(!error && !tree.exists(), "{said}");
     hub.stop();
 }
 

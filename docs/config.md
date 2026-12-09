@@ -696,8 +696,8 @@ the close says so and names them, and Cataly asks you. On your own message it th
 worktree with those files (`work.clean`). This reaches only a work session that is closed as
 done, and only its ignored files: a worktree with an uncommitted, untracked or unpushed change,
 uncertain input, or a session that is still open or was stopped is kept as before. So is one
-whose ignored folders hold a Git repository of their own, and one that another work session,
-open or closed, also names as its folder; remove those with git yourself. Look at the names
+that holds a Git repository of its own, and one where another work session runs, was stopped,
+or finished and kept it as its own worktree; remove those with git yourself. Look at the names
 first. Git also counts as ignored whatever a `.gitignore` written during the work covers, so a
 catch-all pattern there can make new work look like a cache.
 

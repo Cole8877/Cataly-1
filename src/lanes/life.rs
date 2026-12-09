@@ -512,14 +512,7 @@ impl<R: Runtime> Lanes<R> {
                     .receipt
                     .push(format!("empty workspace {} kept", rec.cwd));
             } else if intent.outcome == "completed" {
-                for w in &rec.worktrees {
-                    intent
-                        .receipt
-                        .push(match self.remove_worktree(&rec, w).await {
-                            Ok(()) => format!("worktree {w} removed"),
-                            Err(e) => format!("worktree {w} kept: {e}"),
-                        });
-                }
+                intent.receipt.extend(self.remove_worktrees(&mut rec).await);
             }
             if let Some(doubt) = self.delivery_doubt(&rec).await {
                 intent.receipt.push(doubt);
