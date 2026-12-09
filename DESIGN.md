@@ -507,7 +507,7 @@ relay destinations, or kept locally. Messenger posts never mention anyone and pa
   are refused (HOST-37).
 - **Bounds.** Every growing table has a retention rule from its spec (7 days of delivered hand-offs, 512 receipts
   per session, 1,000 backlog events or 7 days, 30 days of once-only identities, ...) applied by
-  a daily maintenance job; page cache capped at 2 MiB.
+  a daily maintenance job; the writer's page cache is capped at 1 MiB and each reader's at 256 KiB.
 - **Migrations.** Ordered SQL files embedded in the binary; `PRAGMA user_version` is the schema version. Before
   a migration the hub writes `VACUUM INTO <state>/backup/cataly-v<N>.db`. Each migration declares whether it is
   additive; the store records the lowest schema a binary must know to open it (`meta.min_reader`). A binary
@@ -653,10 +653,7 @@ not establish a hard no-spend guarantee:
   exhausted, stop, save progress and report. This replaces the stricter "no switching" wording in LANE req. 13
   and OPC-63/64.
 - Usage never holds a session start (OJ-08 dropped in 0.2.4): the `quota` job only warns once per level.
-  Leftovers, to be removed later: a quota job's `hold` key is accepted and ignored (`cataly config check`
-  warns about it), and the status reply keeps an always-open `quota_gate` value
-  for `cataly update` of 0.2.3 and older, which requires it; the field is removable once no 0.2.3 hub or CLI
-  can still be updating.
+  Leftover: a quota job's `hold` key is accepted and ignored (`cataly config check` warns about it).
 - Voice has its own paid budget: explicit opt-in, owner-entered prices, daily, total and spending caps
   checked before every call starts, hold after any failure, never a paid retry (VOICE-19, VOICE-20).
 

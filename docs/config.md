@@ -77,9 +77,8 @@ events remain readable. Version-1 control methods, status areas and response fie
 names, so a CLI update without a hub restart still works. Sessions and on-disk state do not move.
 
 Rollback checks the target binary's own config parser before stopping the hub or switching files.
-If the target needs the old setting names, Cataly changes only those spellings and saves the exact
-original next to the config as `config.toml.before-rollback-<id>` (mode `600`). Comments, formatting
-and values are preserved. An unsupported config or a concurrent edit is refused, not overwritten.
+Rollback never edits the config: a file the target rejects is refused with the settings it names,
+and a concurrent edit is refused, not overwritten.
 
 ### Tokens and keys
 
@@ -916,9 +915,7 @@ colour, a count, a job, a recent event), and at most once every 15 minutes when 
 numbers did (load, free memory and disk, usage shares and reset times); 🔄 shows them at once. It
 follows the [board](#coordination-coord) rule otherwise. After an uncertain create it is never
 posted again: it stays in doubt until Cataly names the message it found (board destination
-`panel:<channel id>`). A panel an earlier Cataly posted as an embed is deleted once the new one is
-up, with its record (destination `ops:<channel id>`), so a rolled-back hub posts its own panel
-again; the new panel it leaves behind can be deleted by hand.
+`panel:<channel id>`).
 The accent colour of its container is the worst state: green when all is fine, amber when
 something is worth a look (a limit of a provider a live session uses at 90 % or more, a job with a
 failure, Cataly in error or recovering), red when it needs you (Cataly held by OMP's usage
