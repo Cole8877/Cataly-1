@@ -653,10 +653,7 @@ not establish a hard no-spend guarantee:
   exhausted, stop, save progress and report. This replaces the stricter "no switching" wording in LANE req. 13
   and OPC-63/64.
 - Usage never holds a session start (OJ-08 dropped in 0.2.4): the `quota` job only warns once per level.
-  Leftovers, to be removed later: a quota job's `hold` key is accepted and ignored (`cataly config check`
-  warns about it), and the status reply keeps an always-open `quota_gate` value
-  for `cataly update` of 0.2.3 and older, which requires it; the field is removable once no 0.2.3 hub or CLI
-  can still be updating.
+  Leftover: a quota job's `hold` key is accepted and ignored (`cataly config check` warns about it).
 - Voice has its own paid budget: explicit opt-in, owner-entered prices, daily, total and spending caps
   checked before every call starts, hold after any failure, never a paid retry (VOICE-19, VOICE-20).
 
