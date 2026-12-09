@@ -128,6 +128,10 @@
 
 ### Fixes
 
+- A work session's report is no longer refused with `unknown field` when the model fills the
+  tool's other fields with empty values (`"evidence": ""`, `"path": ""` or `null`). A report that
+  sets `evidence` or `path` to a real value is still refused, with the operation the field
+  belongs to, and nothing is stored.
 - The bridge link is placed and looked for where OMP reads it when `PI_CONFIG_DIR` names OMP's
   profile folder: `~/<PI_CONFIG_DIR>/agent/extensions`, as OMP 19.1.1 and later resolve it. Cataly
   passed the variable on to OMP but kept the link in `~/.omp/agent/extensions`, so a hub started
