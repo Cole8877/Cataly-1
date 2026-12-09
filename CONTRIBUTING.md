@@ -168,6 +168,13 @@ against the fake `gh`.
    where it stopped. `--dry-run` shows every change to GitHub and npm without making it, and
    `cargo test --test publish` runs both scripts against the fake `gh` and `npm`.
 
+### Supported range
+
+A release supports `cataly update` straight from the two releases before it, and `cataly rollback`
+to them: it reads what they wrote (the store, the config file, session records), and what it writes
+they can read. Code that only an older release needs may be removed; the changelog says so when it
+is.
+
 ## Hosted-tool safety
 
 Cataly's hosted-tool policy table controls availability and denial together. In chat and work

@@ -111,6 +111,14 @@ impl Ops {
         let _ = self.voice.set(voice);
     }
 
+    /// Whether the hub rests ([`People::resting`]); not before the hub wired the panel's people.
+    pub(crate) async fn resting(&self) -> bool {
+        match self.people.get() {
+            Some(people) => people().await.resting(),
+            None => false,
+        }
+    }
+
     /// Debug builds only: waits until the panel waits for its people.
     #[cfg(debug_assertions)]
     pub(crate) async fn asked(&self) {
@@ -886,7 +894,8 @@ async fn pass(ctx: &Arc<Ctx>, people: &PeopleFn) {
         }
     };
     let media = ctx.ops.media(&config.ops).await;
-    let panel = gather(ctx, &config, &jobs, people, &media).await;
+    let force = ctx.ops.refresh.swap(false, Ordering::SeqCst);
+    let panel = gather(ctx, &config, &jobs, people, &media, force).await;
     let board = Messages {
         rest,
         now,
@@ -905,18 +914,19 @@ async fn pass(ctx: &Arc<Ctx>, people: &PeopleFn) {
         pin: &ctx.ops.pin,
         media: &media,
     };
-    let force = ctx.ops.refresh.swap(false, Ordering::SeqCst);
     turn.run(panel, events, &jobs, force).await;
 }
 
 /// The panel's facts: the host, usage, people, unanswered messages, and jobs. The host is
-/// numbers only: the health job tells when it is low.
+/// numbers only: the health job tells when it is low. Usage is read again once the cached answer
+/// is five minutes old, or fifteen while the hub rests and the owner did not ask for a `refresh`.
 async fn gather(
     ctx: &Ctx,
     config: &Config,
     jobs: &[JobView],
     people: &PeopleFn,
     media: &Media,
+    refresh: bool,
 ) -> Panel {
     let limits = config
         .jobs
@@ -938,7 +948,15 @@ async fn gather(
         disk_free_gb: sample.disk_free_gb,
         sessions: people.models.len(),
     };
-    let read = ctx.omp.usage.read(ctx.omp.path().as_deref(), false).await;
+    let max_age_ms = crate::omp::usage::periodic_age_ms(
+        crate::omp::usage::CACHE_MS,
+        !refresh && people.resting(),
+    );
+    let read = ctx
+        .omp
+        .usage
+        .read_within(ctx.omp.path().as_deref(), Some(max_age_ms))
+        .await;
     let stale_usage_ms = read
         .snapshot
         .as_ref()

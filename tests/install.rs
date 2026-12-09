@@ -1094,12 +1094,12 @@ fn restart_holds_while_a_session_is_busy() {
     std::fs::remove_file(root(&hub).join("silenced")).unwrap();
     hub.start();
     hub.until(Duration::from_secs(20), || {
-        (hub.json(&["lead", "status", "--json"])["phase"] == "live").then_some(())
+        (hub.json(&["chat", "status", "--json"])["phase"] == "live").then_some(())
     });
-    let sent = hub.cli(&["lead", "send", "please ASK me"]);
+    let sent = hub.cli(&["chat", "send", "please ASK me"]);
     assert!(sent.status.success(), "{sent:?}");
     hub.until(Duration::from_secs(20), || {
-        let v = hub.json(&["lead", "status", "--json"]);
+        let v = hub.json(&["chat", "status", "--json"]);
         v["session"]["dialogs"]
             .as_array()
             .is_some_and(|d| !d.is_empty())
@@ -1542,9 +1542,9 @@ fn a_rollback_across_the_store_floor_is_refused_before_anything_stops() {
     // Normal CLI reads must leave the running hub and its store writer usable.
     let commands: &[&[&str]] = &[
         &["status", "--json"],
-        &["lead", "status", "--json"],
+        &["chat", "status", "--json"],
         &[
-            "lead",
+            "chat",
             "send",
             "keep this queued across the reader preflight",
         ],

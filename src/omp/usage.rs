@@ -22,7 +22,9 @@ use crate::worker::Place;
 /// `omp usage --json`: 15 s, 1 MiB (DESIGN 9.4).
 const USAGE_TIMEOUT: Duration = Duration::from_secs(15);
 /// Maximum age of a cached account-limits answer, in milliseconds.
-const CACHE_MS: i64 = 5 * 60 * 1_000;
+pub(crate) const CACHE_MS: i64 = 5 * 60 * 1_000;
+/// Least time between periodic reads while the hub rests, in milliseconds.
+const RESTING_MS: i64 = 15 * 60 * 1_000;
 /// `omp session lease --json`: 10 s, 1 MiB.
 const LEASE_TIMEOUT: Duration = Duration::from_secs(10);
 const OUTPUT_CAP: u64 = 1024 * 1024;
@@ -341,6 +343,17 @@ pub(crate) async fn model_suggestions(omp: &Path, place: &Place, cwd: &Path) -> 
     suggestions
 }
 
+/// How old the newest answer may be for a periodic read (the ops panel's pass, a scheduled quota
+/// tick) to use it instead of fetching: its own `period_ms` while the hub is active, at least
+/// 15 minutes while it rests (the lead asleep or stopped and no work session open).
+pub(crate) fn periodic_age_ms(period_ms: i64, resting: bool) -> i64 {
+    if resting {
+        period_ms.max(RESTING_MS)
+    } else {
+        period_ms
+    }
+}
+
 /// A usage answer with its age.
 #[derive(Debug, Clone)]
 pub(crate) struct Snapshot {
@@ -377,14 +390,20 @@ impl Reader {
 
     /// Returns a fresh cached answer unless `force`, otherwise fetches.
     pub(crate) async fn read(&self, omp: Option<&Path>, force: bool) -> Read {
-        if !force {
+        self.read_within(omp, (!force).then_some(CACHE_MS)).await
+    }
+
+    /// Returns the cached answer while it is younger than `max_age_ms`, otherwise fetches; `None`
+    /// always fetches.
+    pub(crate) async fn read_within(&self, omp: Option<&Path>, max_age_ms: Option<i64>) -> Read {
+        if let Some(max_age_ms) = max_age_ms {
             let now = now_ms();
             let cached = self
                 .last
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
                 .as_ref()
-                .filter(|s| s.fetched_ms <= now && now - s.fetched_ms < CACHE_MS)
+                .filter(|s| s.fetched_ms <= now && now - s.fetched_ms < max_age_ms)
                 .cloned();
             if let Some(snapshot) = cached {
                 return Read {
@@ -435,6 +454,13 @@ pub(crate) mod tests {
       "accountsWithoutUsage": [], "disabledCredentials": [],
       "capacity": {"cyfake": [{"window": "5h", "accounts": 1, "usedAccounts": 0.86, "remainingAccounts": 0.14}]}
     }"#;
+
+    /// Moves the reader's newest answer `ms` into the past, as if that much time went by.
+    pub(crate) fn age(reader: &Reader, ms: i64) {
+        if let Some(s) = reader.last.lock().unwrap().as_mut() {
+            s.fetched_ms -= ms;
+        }
+    }
 
     #[tokio::test]
     async fn failed_refresh_uses_newest_last_good_answer() {
