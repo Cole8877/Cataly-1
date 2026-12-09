@@ -798,13 +798,14 @@ async fn start_and_wait(l: &Layout, paths: &Paths, version: &str, say: Say) -> R
 const REFRESH_WAIT: Duration = Duration::from_secs(60);
 /// What that binary needs to find this user's files and service manager, besides the variables
 /// every child gets.
-const REFRESH_ENV: [&str; 6] = [
+const REFRESH_ENV: [&str; 7] = [
     "XDG_CONFIG_HOME",
     "XDG_DATA_HOME",
     "XDG_STATE_HOME",
     "XDG_RUNTIME_DIR",
     "DBUS_SESSION_BUS_ADDRESS",
     "PI_CODING_AGENT_DIR",
+    "PI_CONFIG_DIR",
 ];
 
 /// Has `version`'s own binary rewrite the service definition and the manager reload it, so the

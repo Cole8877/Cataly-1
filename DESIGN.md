@@ -921,7 +921,7 @@ is not a target: there is no service manager or OMP build path for it in this de
 | Program folder | `$XDG_DATA_HOME/cataly` or `~/.local/share/cataly`: `versions/<v>/{cataly, cataly.ts}` (read-only), `current` link, version records, lock, staging |
 | Command | `~/.local/bin/cataly` → `current/cataly` |
 | Managed hub executable | `<program folder>/bin/cataly`, a verified copy at a stable path |
-| Extension link | `<OMP agent dir>/extensions/cataly.ts` → `current/cataly.ts` (agent dir from `PI_CODING_AGENT_DIR` when set, else `~/.omp/agent`) |
+| Extension link | `<OMP agent dir>/extensions/cataly.ts` → `current/cataly.ts` (agent dir as OMP resolves it: `PI_CODING_AGENT_DIR` when set, else `agent` in `~/<PI_CONFIG_DIR>` when that is set, else `~/.omp/agent`) |
 | Config and secrets | `$XDG_CONFIG_HOME/cataly` or `~/.config/cataly` |
 | State | `$XDG_STATE_HOME/cataly` or `~/.local/state/cataly` |
 | Service (optional, explicit command) | systemd user unit / `~/Library/LaunchAgents/` agent |

@@ -91,6 +91,16 @@
   that does not depend on the relay are each built once, where every caller, task and relay had
   its own copy. Nothing they do changes.
 
+### Fixes
+
+- The bridge link is placed and looked for where OMP reads it when `PI_CONFIG_DIR` names OMP's
+  profile folder: `~/<PI_CONFIG_DIR>/agent/extensions`, as OMP 19.1.1 and later resolve it. Cataly
+  passed the variable on to OMP but kept the link in `~/.omp/agent/extensions`, so a hub started
+  with it ran OMP without the bridge while `cataly health` reported the link as fine. A hub
+  started with the variable now makes the link there by itself; `PI_CODING_AGENT_DIR` still wins,
+  and a hub with neither is unchanged. The hub's own `cataly` children and a worker's
+  `cataly update` get the variable too, so they resolve the same folder.
+
 ### Internal
 
 - `docs/measurements.md` records the 0.2.12 baseline: the idle hub's own CPU and that of the
