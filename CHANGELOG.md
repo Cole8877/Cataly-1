@@ -108,6 +108,20 @@
   started with the variable now makes the link there by itself; `PI_CODING_AGENT_DIR` still wins,
   and a hub with neither is unchanged. The hub's own `cataly` children and a worker's
   `cataly update` get the variable too, so they resolve the same folder.
+- A cost cap set in OMP no longer silences Cataly unnoticed. `docs/config.md` told owners to put
+  `--max-cost` or `--max-time` in `[sessions] extra_flags` as if they limited work sessions only;
+  those flags, like OMP's `session.maxCost`, reach every session Cataly hosts, its own chat too,
+  which lives for days. Once a session reaches its cost cap, OMP refuses every later request of it
+  until the cap is raised, and Cataly treated that as an ordinary failed turn. Now the hub tells
+  you once per session, until the model answers again or the session starts again: in your
+  home room when Cataly's chat is capped (event `session.cost_capped`), as an urgent alert in its
+  thread when a work session is, its own goal turns included. Each says how to go on: raise OMP's
+  `session.maxCost` (no restart), or change `--max-cost`, run `cataly config reload` and restart
+  the session. `cataly config check` warns once when `extra_flags` holds `--max-cost`,
+  `--warn-cost` or `--max-time`, saying what each does (only the cost cap stops requests; after
+  `--max-time` OMP runs no more model turns), and names a value OMP would refuse, such as a bare
+  `--max-cost`, with its valid form; the file stays valid. A session in the terminal runtime
+  shows the cap in its terminal only.
 
 ### Internal
 
