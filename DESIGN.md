@@ -507,7 +507,7 @@ relay destinations, or kept locally. Messenger posts never mention anyone and pa
   are refused (HOST-37).
 - **Bounds.** Every growing table has a retention rule from its spec (7 days of delivered hand-offs, 512 receipts
   per session, 1,000 backlog events or 7 days, 30 days of once-only identities, ...) applied by
-  a daily maintenance job; page cache capped at 2 MiB.
+  a daily maintenance job; the writer's page cache is capped at 1 MiB and each reader's at 256 KiB.
 - **Migrations.** Ordered SQL files embedded in the binary; `PRAGMA user_version` is the schema version. Before
   a migration the hub writes `VACUUM INTO <state>/backup/cataly-v<N>.db`. Each migration declares whether it is
   additive; the store records the lowest schema a binary must know to open it (`meta.min_reader`). A binary
