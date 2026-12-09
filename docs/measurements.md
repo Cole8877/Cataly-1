@@ -1203,3 +1203,28 @@ backup that goes through reads a file once. The idle hour of 0.2.12 above was me
 backup still went through.
 
 The owner had the key taken out of the file that afternoon; the next tick committed.
+
+## Soak and idle wakes after the changes (2026-12-09, Linux x64, release build)
+
+`hub_soak`, 2000 iterations (400 owner messages on Discord, 1600 from the command line, 20 restarts
+of Cataly, 40 work-session cycles, 900 job ticks), run the same afternoon on the same machine:
+
+| Measure | 0.2.12 (`a4900cc1`) | `main` with every change above (`6d3f7f62`'s tree) |
+| --- | --- | --- |
+| Anonymous memory at 1000 / 1400 / 2000 iterations | 12.1 / 14.2 / 16.5 MiB | 12.2 / 15.0 / 16.7 MiB |
+| Its slope after the warm-up, per 1000 iterations | 5,259 KiB | 5,368 KiB |
+| Pages of the program file resident | 13.2 MiB, flat | 11.2 MiB, flat |
+| Resident at 2000 iterations | 29.8 MiB | 27.9 MiB |
+| Descriptors, threads, live tasks | 30-31, 13, 43 | 30-31, 13, 43-44 |
+| Time | 163 s | 164 s |
+
+No change kept more memory with use: the two runs rise alike, and nothing else moves. The rise
+itself is older than both (it is the allocator keeping freed memory, "Heap slope" above) and is
+larger than the 2026-11-26 run recorded there (13.2 MiB at 2000 iterations).
+
+The idle hub's wakes, counted per thread over two minutes on the owner's hub (Cataly awake and
+idle, no work session): 6.6 a second in all, 1.0 from the stall detector's thread, 5.4 from the
+two runtime threads, 0.2 from the store's writer; 0.08 s of CPU in those two minutes, 2.4 s an
+hour. Of the timers once listed to trim, the two that tick every second are the stall detector and
+the heartbeat it watches, which have to stay apart to detect anything, and the others (every 30 or
+60 s) are under 0.2 wakes a second together. They are left as they are.
