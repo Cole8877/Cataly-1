@@ -141,9 +141,10 @@
   thread when a work session is, its own goal turns included. Each says how to go on: raise OMP's
   `session.maxCost` (no restart), or change `--max-cost`, run `cataly config reload` and restart
   the session. `cataly config check` warns once when `extra_flags` holds `--max-cost`,
-  `--warn-cost` or `--max-time`, saying what each does (only the cost cap stops requests; after
-  `--max-time` OMP runs no more model turns), and names a value OMP would refuse, such as a bare
-  `--max-cost`, with its valid form; the file stays valid. A session in the terminal runtime
+  `--warn-cost` or `--max-time`, by flag name: it names them, says they reach every hosted session,
+  Cataly's chat included, and that only the cost cap stops requests (after `--max-time` OMP runs
+  no more model turns). Values are left to OMP, which refuses an invalid one at start; the file
+  stays valid. A session in the terminal runtime
   shows the cap in its terminal only.
 
 ### Internal

@@ -646,7 +646,7 @@ not establish a hard no-spend guarantee:
   Cataly's long-lived chat included, from its settings or from `[sessions] extra_flags`: only the
   cost cap (`session.maxCost`, `--max-cost`) stops model requests; the cost warning
   (`session.warnCost`, `--warn-cost`) only warns; `--max-time` is a time limit after which OMP
-  runs no more model turns while the process stays up. `cataly config check` says so for those flags and names a value OMP would refuse. A
+  runs no more model turns while the process stays up. `cataly config check` says so for those flags, found by name only (OMP refuses an invalid value at start). A
   refusal at the cost cap (a prompt's `error.code: "cost_cap"`, or OMP's `notice` with
   `source: "cost-gate"` and `level: "error"`, which also comes in a goal's own turns) is no usage
   limit: it does not quota-block. The session tells it once until an assistant answer after it

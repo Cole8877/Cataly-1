@@ -748,8 +748,9 @@ the same way:
   turns, and a new prompt ends without one.
 
 `cataly config check` warns once when `extra_flags` holds `--max-cost`, `--warn-cost` or
-`--max-time`, saying what each does, and names a value OMP does not accept (such as a bare
-`--max-cost` or `--max-cost='1'`) with its valid form: OMP starts no session with such a value.
+`--max-time`, by flag name: it names the flags found, says they reach every hosted session,
+Cataly's own chat included, and that only `--max-cost` stops model requests. Cataly does not
+judge the values; OMP itself refuses an invalid one when the session starts. The file stays valid.
 
 When OMP refuses a request at the cost cap, the hub tells you once for that session: in your home
 room for Cataly's chat, which cannot answer until the cap is raised, and as an urgent alert in the

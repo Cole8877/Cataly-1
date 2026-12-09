@@ -132,7 +132,7 @@ type KindRow = (
     &'static str,
 );
 
-const KINDS: [KindRow; 69] = [
+const KINDS: [KindRow; 70] = [
     (
         EventKind::HubStarted,
         "hub.started",

@@ -113,143 +113,36 @@ impl Default for SessionSettings {
     }
 }
 
-impl SessionSettings {
-    /// The `cataly config check` warning for OMP's spending and time limits in `extra_flags`: what
-    /// each one found does, that extra flags reach every hosted session, Cataly's own long-lived
-    /// chat included, and which values OMP would refuse. A warning, not a refusal.
-    pub(crate) fn limit_warning(&self) -> Option<String> {
-        let mut set = Vec::new();
-        let mut invalid = Vec::new();
-        let mut cap = false;
-        for flag in &self.extra_flags {
-            let body = flag.strip_prefix("--").unwrap_or(flag);
-            let (name, value) = body
-                .split_once('=')
-                .map_or((body, None), |(n, v)| (n, Some(v)));
-            let Some(limit) = LIMIT_FLAGS.iter().find(|l| l.name == name) else {
-                continue;
-            };
-            if value.is_some_and(|v| (limit.valid)(v)) {
-                cap |= limit.name == "max-cost";
-                set.push(format!("{flag} {}", limit.does));
-            } else {
-                invalid.push(format!("{flag} (write it as {})", limit.example));
-            }
-        }
-        let mut parts = Vec::new();
-        if !set.is_empty() {
-            parts.push(format!(
-                "sessions.extra_flags reach every session Cataly hosts, Cataly's own chat included, \
-                 which runs for days: {}",
-                set.join("; ")
-            ));
-        }
-        if cap {
-            parts.push(
-                "once a session reaches the cost cap, every later prompt of it that needs a model \
-                 request fails until the cap is raised"
-                    .to_string(),
-            );
-        }
-        if !invalid.is_empty() {
-            parts.push(format!(
-                "sessions.extra_flags holds {}: OMP does not accept that value and starts no \
-                 session with it",
-                invalid.join(", ")
-            ));
-        }
-        (!parts.is_empty()).then(|| parts.join("; "))
-    }
-}
-
-/// One of OMP's spending and time limits as an extra flag.
-struct LimitFlag {
-    name: &'static str,
-    /// What a valid value does, after the flag.
-    does: &'static str,
-    /// A valid spelling.
-    example: &'static str,
-    valid: fn(&str) -> bool,
-}
-
 /// OMP's spending and time limits: as extra flags they reach every hosted session, the chat too.
-const LIMIT_FLAGS: [LimitFlag; 3] = [
-    LimitFlag {
-        name: "max-cost",
-        does: "stops sending model requests once a session has spent that many USD",
-        example: "--max-cost=1, a positive USD amount",
-        valid: positive_number,
-    },
-    LimitFlag {
-        name: "warn-cost",
-        does: "only warns once a session has spent that many USD; spending goes on",
-        example: "--warn-cost=1, a positive USD amount",
-        valid: positive_number,
-    },
-    LimitFlag {
-        name: "max-time",
-        does: "is a time limit: that long after OMP started a session it runs no more model turns \
-               for it, while the session stays up",
-        example: "--max-time=1h, positive seconds or digits ending in s, m or h",
-        valid: positive_duration,
-    },
-];
+const LIMIT_FLAGS: [&str; 3] = ["--max-cost", "--warn-cost", "--max-time"];
 
-/// Whitespace as JavaScript trims it (`String.prototype.trim`, and `Number()` around a number):
-/// Unicode's white space without U+0085, plus the byte order mark.
-fn js_space(c: char) -> bool {
-    (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}'
-}
-
-/// The text read as JavaScript's `Number()` reads it, `None` where it gives `NaN`: a decimal with
-/// an optional sign and exponent, or an unsigned `0x`, `0o` or `0b` integer, with blanks around.
-/// Too large a value is infinite, as in JavaScript.
-fn js_number(value: &str) -> Option<f64> {
-    let value = value.trim_matches(js_space);
-    if value.is_empty() {
-        return Some(0.0);
+impl SessionSettings {
+    /// The entries of `extra_flags` naming one of OMP's spending or time limits, by flag name
+    /// alone: OMP itself refuses an invalid value at start, so Cataly does not judge values.
+    fn limit_flags(&self) -> Vec<&str> {
+        self.extra_flags
+            .iter()
+            .map(String::as_str)
+            .filter(|flag| {
+                let name = flag.split_once('=').map_or(*flag, |(name, _)| name);
+                LIMIT_FLAGS.contains(&name)
+            })
+            .collect()
     }
-    let radix = match value.get(..2).map(str::to_ascii_lowercase).as_deref() {
-        Some("0x") => 16,
-        Some("0o") => 8,
-        Some("0b") => 2,
-        // Rust also reads `inf` and `nan` words; neither is finite, as JavaScript's `Infinity` is
-        // not, so no caller accepts them.
-        _ => return value.parse::<f64>().ok(),
-    };
-    let digits = value.get(2..).filter(|d| !d.is_empty())?;
-    digits.chars().try_fold(0.0_f64, |n, c| {
-        c.to_digit(radix)
-            .map(|d| n.mul_add(f64::from(radix), f64::from(d)))
-    })
-}
 
-/// A positive, finite amount as OMP 19.4.8 reads `--max-cost` and `--warn-cost`: JavaScript's
-/// `Number()` of the trimmed text.
-fn positive_number(value: &str) -> bool {
-    js_number(value).is_some_and(|n| n.is_finite() && n > 0.0)
-}
-
-/// A positive, finite number of seconds as OMP 19.4.8 reads `--max-time`: digits with an optional
-/// decimal part followed by `s`, `m` or `h` (converted to seconds), else `Number()` of the text.
-fn positive_duration(value: &str) -> bool {
-    let value = value.trim_matches(js_space);
-    let digits = |d: &str| !d.is_empty() && d.bytes().all(|b| b.is_ascii_digit());
-    let suffixed = ["s", "m", "h"]
-        .into_iter()
-        .zip([1.0, 60.0, 3600.0])
-        .find_map(|(unit, scale)| Some((value.strip_suffix(unit)?, scale)))
-        .filter(|(number, _)| {
-            let (whole, fraction) = number
-                .split_once('.')
-                .map_or((*number, None), |(w, f)| (w, Some(f)));
-            digits(whole) && fraction.is_none_or(digits)
-        });
-    let seconds = match suffixed {
-        Some((number, scale)) => number.parse::<f64>().ok().map(|n| n * scale),
-        None => js_number(value),
-    };
-    seconds.is_some_and(|n| n.is_finite() && n > 0.0)
+    /// The one `cataly config check` warning for OMP's spending and time limits in `extra_flags`.
+    /// A warning, not a refusal.
+    pub(crate) fn limit_warning(&self) -> Option<String> {
+        let found = self.limit_flags();
+        (!found.is_empty()).then(|| {
+            format!(
+                "sessions.extra_flags holds {}: extra flags reach every session Cataly hosts, \
+                 Cataly's own chat included; only --max-cost stops model requests (--warn-cost \
+                 only warns, --max-time ends model turns after that time)",
+                found.join(", ")
+            )
+        })
+    }
 }
 
 /// `[cataly]`: present means the hub keeps a standing chat session.
@@ -650,108 +543,45 @@ mod tests {
         }
     }
 
-    /// OMP's spending and time limits in `extra_flags` reach every hosted session, Cataly's own
-    /// long-lived chat too: one warning says what each found does, and names a value OMP would
-    /// refuse with its valid form instead of calling it a limit. The file stays valid.
+    /// OMP's spending and time limits in `extra_flags` are found by flag name alone, whatever the
+    /// value, and give one warning; other flags give none. The file stays valid.
     #[test]
     fn cost_and_time_limits_in_extra_flags_warn_once() {
-        let flags = |list: &str| {
+        let sessions = |list: &str| {
             crate::config::parse(&format!("[sessions]\nextra_flags = [{list}]\n"))
-                .map(|c| c.sessions.limit_warning())
+                .map(|c| c.sessions)
         };
-        let warned =
-            flags("\"--max-cost=5\", \"--no-skills\", \"--max-time=8h\", \"--warn-cost=0.5\"")
-                .unwrap()
-                .expect("limits warn");
-        for said in [
-            "--max-cost=5 stops sending model requests",
-            "--max-time=8h is a time limit",
-            "--warn-cost=0.5 only warns",
-            "Cataly's own chat",
-            "every later prompt of it that needs a model request fails until the cap is raised",
-        ] {
-            assert!(warned.contains(said), "{said}: {warned}");
+        let s = sessions(
+            "\"--max-cost=5\", \"--no-skills\", \"--max-time=8h\", \"--warn-cost=lots\", \
+             \"--max-cost\"",
+        )
+        .unwrap();
+        assert_eq!(
+            s.limit_flags(),
+            [
+                "--max-cost=5",
+                "--max-time=8h",
+                "--warn-cost=lots",
+                "--max-cost"
+            ]
+        );
+        let warned = s.limit_warning().expect("limits warn");
+        for flag in ["--max-cost=5", "--max-time=8h", "--warn-cost=lots"] {
+            assert!(warned.contains(flag), "{flag}: {warned}");
         }
         assert!(!warned.contains("--no-skills"), "{warned}");
-        assert!(!warned.contains("does not accept"), "{warned}");
-        // Only the cost cap stops requests.
-        let warn_only = flags("\"--warn-cost=2\", \"--max-time=600\"")
-            .unwrap()
-            .unwrap();
-        assert!(!warn_only.contains("cost cap"), "{warn_only}");
-        for (bad, valid) in [
-            ("--max-cost", "--max-cost=1"),
-            ("--max-cost='1'", "--max-cost=1"),
-            ("--max-cost=0", "--max-cost=1"),
-            ("--warn-cost=lots", "--warn-cost=1"),
-            ("--max-time=1d", "--max-time=1h"),
-            ("--max-time=h", "--max-time=1h"),
-            ("--max-time=.5h", "--max-time=1h"),
-        ] {
-            let warned = flags(&format!("\"{bad}\"")).unwrap().expect(bad);
-            assert!(warned.contains("does not accept"), "{bad}: {warned}");
-            assert!(warned.contains(valid), "{bad}: {warned}");
-            assert!(!warned.contains("stops sending"), "{bad}: {warned}");
-        }
         for quiet in [
             "",
             "\"--no-skills\"",
             "\"--max-costs=5\"",
             "\"--service-tier=flex\"",
         ] {
-            assert_eq!(flags(quiet).unwrap(), None, "{quiet}");
+            let s = sessions(quiet).unwrap();
+            assert!(s.limit_flags().is_empty(), "{quiet}");
+            assert_eq!(s.limit_warning(), None, "{quiet}");
         }
         // A value in its own entry is positional text, refused like any other.
-        assert!(flags("\"--max-cost\", \"5\"").is_err());
-    }
-
-    /// The limit values OMP 19.4.8 accepts, read as its flag parser reads them: JavaScript's
-    /// `Number()` for amounts and seconds, and `digits[.digits]` with `s`, `m` or `h` for durations.
-    #[test]
-    fn limit_values_are_read_as_omp_reads_them() {
-        for good in [
-            "1",
-            "0.5",
-            ".5",
-            "5.",
-            "1e2",
-            "1E-1",
-            "+1",
-            " 2 ",
-            "0x10",
-            "0X1f",
-            "0b1",
-            "0o7",
-            "\u{feff}3",
-            "4\u{a0}",
-        ] {
-            assert!(positive_number(good), "{good}");
-            assert!(positive_duration(good), "{good} seconds");
-        }
-        for bad in [
-            "", "0", "-1", "'1'", "lots", "Infinity", "inf", "NaN", "1e400", "1e-400", "0x", "0x0",
-            "-0x10", "+0x10", "0x1.8", "0b2", "1_0", "1e", "\u{85}1",
-        ] {
-            assert!(!positive_number(bad), "{bad}");
-            assert!(!positive_duration(bad), "{bad} seconds");
-        }
-        for good in ["5s", "10m", "1.5h", "0.5h", " 2h ", "\u{feff}3m"] {
-            assert!(positive_duration(good), "{good}");
-        }
-        for bad in [
-            ".5h", "1.h", "1d", "h", "0s", "1e2s", "-5m", "+5m", "1.5.5h", "0x1h",
-        ] {
-            assert!(!positive_duration(bad), "{bad}");
-        }
-        // Finite only once converted, as OMP checks it: from hexadecimal, and to seconds.
-        assert!(!positive_number(&format!("0x{}", "f".repeat(300))));
-        assert!(positive_number(&format!("0x{}", "f".repeat(200))));
-        let digits = format!("1{}", "0".repeat(306));
-        assert!(positive_duration(&format!("{digits}s")));
-        assert!(
-            !positive_duration(&format!("{digits}h")),
-            "past f64 in seconds"
-        );
+        assert!(sessions("\"--max-cost\", \"5\"").is_err());
     }
 
     #[test]

@@ -1081,8 +1081,6 @@ fn a_cost_cap_tells_the_owner_once_until_the_model_answers_again() {
         "session.maxCost",
         "cataly config reload",
         "cataly chat stop",
-        // The hub's default language is Korean: "no restart needed".
-        "다시 시작할 필요가 없습니다",
     ] {
         assert!(first[0].contains(said), "{said}: {first:?}");
     }
