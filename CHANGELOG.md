@@ -28,6 +28,14 @@
 
 ### Changes
 
+- A quota job warns when a limit is on its way to run out before it resets. The level alerts
+  say how much is used; they do not say that a weekly limit at 60 % with four days to go will not
+  last. Once in a limit's window, when the average rate of the window so far uses the limit up
+  before its reset, the job sends `quota.pace` with the share used, the time to the reset and the
+  time until it runs out, and the ops channel posts it under `alerts.quota`. It comes only while
+  the limit is below every alert level (their alerts tell the rest), waits until a quarter of the
+  window has passed, needs no setting, and skips limits that do not report their window and paid
+  extra usage. A config that names the new event is one 0.2.11 and 0.2.12 refuse.
 - A closed work session's worktree that only build output keeps can be removed by asking. A
   close has always kept a worktree with ignored files, so every session that built something
   left its worktree behind for good, with a reason that did not say why. The close now says when

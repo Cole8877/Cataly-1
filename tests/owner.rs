@@ -377,6 +377,53 @@ fn quota_warns_once_per_level_and_recovers_once() {
     assert!(hub.stop().success());
 }
 
+/// A limit on its way to run out before its reset warns once in its window; what the job's first
+/// tick finds is recorded, not told.
+#[test]
+fn quota_warns_once_when_a_limit_runs_out_before_its_reset() {
+    let mut hub = hub_with_fake_omp(|_| {
+        "[jobs.q]\nkind = \"quota\"\nlevels = [99]\nenabled = false\n".to_string()
+    });
+    // (limit, per cent used, hours until its 5-hour window resets)
+    let limits = |all: &[(&str, u32, i64)]| {
+        let limits: Vec<serde_json::Value> = all
+            .iter()
+            .map(|(id, used, hours)| {
+                json!({ "id": id, "label": "5h", "resetsAt": now_ms() + hours * 3_600_000,
+                        "amount": { "used": used, "limit": 100, "unit": "percent" } })
+            })
+            .collect();
+        json!({ "generatedAt": now_ms(), "accountsWithoutUsage": [], "disabledCredentials": [],
+                "reports": [{ "provider": "acme", "fetchedAt": now_ms(), "limits": limits }],
+                "capacity": {} })
+        .to_string()
+    };
+    hub.fixture(
+        "omp",
+        "usage.json",
+        Some(&limits(&[("fast", 70, 2), ("calm", 10, 4)])),
+    );
+    hub.start();
+    assert_eq!(hub.tick("q"), Vec::<String>::new(), "baseline");
+    // 70 % three hours into five: gone in about 1h17m, before the reset in two hours.
+    hub.fixture(
+        "omp",
+        "usage.json",
+        Some(&limits(&[("fast", 70, 2), ("calm", 70, 2)])),
+    );
+    let events = hub.run_job("q");
+    assert_eq!(events.len(), 1, "{events:?}");
+    assert_eq!(events[0]["kind"], "quota.pace", "{events:?}");
+    assert_eq!(events[0]["subject"], "acme#1/calm", "{events:?}");
+    let text = events[0]["text"].as_str().unwrap();
+    assert!(text.contains("70%") && text.contains("1h17m"), "{text}");
+    assert_eq!(hub.tick("q"), Vec::<String>::new(), "once in a window");
+    // At an alert level the level's alert speaks, alone.
+    hub.fixture("omp", "usage.json", Some(&limits(&[("late", 99, 1)])));
+    assert_eq!(hub.tick("q"), ["quota.level"]);
+    assert!(hub.stop().success());
+}
+
 /// A login OMP dropped warns once while OMP lists it, and again when it is lost again after it
 /// came back; a login of a provider the job does not watch never warns.
 #[test]
