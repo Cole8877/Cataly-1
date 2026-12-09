@@ -138,6 +138,10 @@
 
 ### Internal
 
+- The hosted contract test against the latest OMP passes on OMP 19.4.10, where the `task` tool
+  always runs its subagent in the background and answers with a spawn receipt: the structured
+  child's result is read from the completion notice that follows. 19.1.1 and 19.4.2 still answer
+  in the tool result, and the test reads it there.
 - Unit tests and the npm package test no longer fail now and then with "Text file busy" when
   they run a script or binary they just wrote: `cp`, a child process, writes the file they run.
 - `docs/measurements.md` records the 0.2.12 baseline: the idle hub's own CPU and that of the
