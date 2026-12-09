@@ -77,9 +77,8 @@ events remain readable. Version-1 control methods, status areas and response fie
 names, so a CLI update without a hub restart still works. Sessions and on-disk state do not move.
 
 Rollback checks the target binary's own config parser before stopping the hub or switching files.
-If the target needs the old setting names, Cataly changes only those spellings and saves the exact
-original next to the config as `config.toml.before-rollback-<id>` (mode `600`). Comments, formatting
-and values are preserved. An unsupported config or a concurrent edit is refused, not overwritten.
+Rollback never edits the config: a file the target rejects is refused with the settings it names,
+and a concurrent edit is refused, not overwritten.
 
 ### Tokens and keys
 
