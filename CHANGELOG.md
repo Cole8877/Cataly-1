@@ -4,6 +4,11 @@
 
 ### Changes
 
+- A work session whose goal is still active but that has stopped taking turns is no longer missed.
+  After 15 minutes settled idle, with no dialog open and no message waiting undelivered, the owner
+  gets one alert in its thread, else the room it started from, else the home room; a new turn
+  starts a new idle stretch. A work session without a thread no longer drops the last words of a
+  turn that made no report: Cataly hears them with its next wake, marked as not posted.
 - `cataly status stats --json` shows where an answer's time goes, per relay (`discord_answer`,
   `telegram_answer`, `slack_answer`): one read of the waiting answers, one lookup of the room an
   answer goes to, one part's post, and an answer stored to its first part's post stored. Nothing

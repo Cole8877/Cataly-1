@@ -122,6 +122,10 @@ lead's OMP session. The new model: **one Rust daemon, one job table, one typed e
 17. (Removed with WS-14.)
 18. Dialog hold: when OMP reports the lane held by pending dialogs, emit one urgent event listing their kinds and
     IDs; emit again only when the set changes; clear silently when none remain.
+18a. Goal idle: a working lane whose goal OMP reports active goes on by itself. When its session has been settled
+    idle, not in a turn, with no pending dialog and no accepted message undelivered, for 15 minutes since the daemon
+    first saw it so, emit one urgent event to the owner in the lane's room. Once per idle stretch, kept across
+    restarts; a turn that ends later starts a new stretch.
 
 ### C. Stuck lanes and ceilings (WS-16, WS-17, WS-18, WS-21)
 
