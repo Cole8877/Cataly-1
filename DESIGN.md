@@ -832,6 +832,13 @@ Rust 1.89.0). Cron parsing, the HTML form reader (DISC-OUT req. 60) and sd_notif
 in-house because the specs define them exactly. The core and voice crates share the strict padded base64 codec in
 [`src/sys/base64.rs`](src/sys/base64.rs).
 
+OMP extensions from other projects are dependencies of a second kind: Cataly may install one at run time on
+the owner's machine, so its files never enter this repository or a release. Each is fetched from its own
+repository at a pinned commit and verified against it, runs on stock OMP (it carries no OMP patch,
+principle 1), has a licence that lets every owner use it (none missing, none non-commercial), and has a row in
+[`docs/third-party.md`](docs/third-party.md). Its licence need not be on the crate allow list above: nothing
+of it links into the binary.
+
 ### 10.3 Lints and style
 
 Workspace `[lints]`: `unsafe_code = "forbid"`, `missing_docs = "warn"` on public items, Clippy `pedantic` as
