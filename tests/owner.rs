@@ -242,6 +242,104 @@ fn github_skips_only_prs_still_closed_in_this_list() {
     assert!(hub.stop().success());
 }
 
+/// What the change probe answers for one quiet open pull request with `reviews` reviews.
+fn probed(reviews: u64) -> Value {
+    json!({ "pullRequest": {
+        "state": "OPEN", "merged": false, "headRefOid": "h", "updatedAt": "t",
+        "totalCommentsCount": 0, "comments": { "totalCount": 0 },
+        "reviews": { "totalCount": reviews, "pageInfo": { "hasNextPage": false }, "nodes": [] },
+        "reviewThreads": { "totalCount": 0, "pageInfo": { "hasNextPage": false }, "nodes": [] },
+        "commits": { "nodes": [{ "commit": { "oid": "h", "statusCheckRollup": null } }] }
+    } })
+}
+
+/// A github job following two open pull requests of `o/r`, with fake `gh`.
+fn two_open_prs() -> TestHub {
+    let hub = hub_with_fake_omp(|hub| {
+        let gh = hub.install_fake("gh");
+        format!(
+            "[jobs.gh]\nkind = \"github\"\nenabled = false\ngh = \"{}\"\n\
+             notifications = false\nlogin = \"me\"\n\
+             repos = [{{ repo = \"o/r\", authors = [\"me\"] }}]\n",
+            gh.display()
+        )
+    });
+    gh_json(&hub, "pr-list", &json!([pr_row(1, "me"), pr_row(2, "me")]));
+    quiet_pr(&hub, 1);
+    quiet_pr(&hub, 2);
+    hub
+}
+
+/// One tick of the job `gh`: its event kinds and how many times it started `gh`.
+fn counted_tick(hub: &TestHub) -> (Vec<String>, usize) {
+    hub.fixture("gh", "calls.log", None);
+    let kinds = hub.tick("gh");
+    let calls = std::fs::read_to_string(hub.root.join("bin/gh-data/calls.log")).unwrap();
+    (kinds, calls.lines().count())
+}
+
+/// What following open pull requests costs: while the change probe sees nothing new, a tick is
+/// the list and the probe, whatever the number of pull requests. A pull request the probe sees
+/// changed is read in full (six calls), and what is new there is reported as ever.
+#[test]
+fn an_unchanged_open_pr_costs_no_gh_call_of_its_own() {
+    let mut hub = two_open_prs();
+    // The probe asks about the followed pull requests in the order of their keys.
+    let probe = |first, second| json!({ "data": { "p0": probed(first), "p1": probed(second) } });
+    gh_json(&hub, "graphql", &probe(0, 0));
+    hub.start();
+    let none = Vec::<String>::new();
+    // A first read takes a seventh call: the commits the head came with.
+    assert_eq!(counted_tick(&hub), (none.clone(), 2 + 2 * 7), "baseline");
+    assert_eq!(
+        counted_tick(&hub),
+        (none.clone(), 2),
+        "the list and the probe"
+    );
+
+    // A review arrives on the first: the probe shows the change, and the full read of that
+    // pull request alone finds the review.
+    gh_json(&hub, "graphql", &probe(1, 0));
+    gh_json(
+        &hub,
+        "repos_o_r_pulls_1_reviews",
+        &json!([{ "id": 20, "user": { "login": "bob" }, "state": "CHANGES_REQUESTED",
+                  "body": "please rename", "html_url": "https://github.com/o/r/pull/1#r20" }]),
+    );
+    assert_eq!(counted_tick(&hub), (vec!["pr.feedback".to_string()], 2 + 6));
+    assert_eq!(counted_tick(&hub), (none, 2), "reported once, quiet again");
+    assert!(hub.stop().success());
+}
+
+/// Without an answer from the change probe every open pull request is read in full, as before
+/// there was a probe, and the probe is left alone for a while.
+#[test]
+fn a_failed_change_probe_leaves_every_open_pr_read_in_full() {
+    let mut hub = two_open_prs();
+    hub.start();
+    let none = Vec::<String>::new();
+    assert_eq!(
+        counted_tick(&hub),
+        (none.clone(), 2 + 2 * 7),
+        "the probe is tried"
+    );
+    assert_eq!(
+        counted_tick(&hub),
+        (none.clone(), 1 + 2 * 6),
+        "and then left alone"
+    );
+    gh_json(
+        &hub,
+        "repos_o_r_issues_2_comments",
+        &json!([comment(31, "alice", "one more thing")]),
+    );
+    assert_eq!(
+        counted_tick(&hub),
+        (vec!["pr.feedback".to_string()], 1 + 2 * 6)
+    );
+    assert!(hub.stop().success());
+}
+
 fn usage(percent: u32, resets_at_ms: i64) -> String {
     json!({
         "generatedAt": now_ms(),
@@ -276,6 +374,109 @@ fn quota_warns_once_per_level_and_recovers_once() {
     hub.fixture("omp", "usage.json", Some(&usage(3, later)));
     assert_eq!(hub.tick("q"), ["quota.recovered"]);
     assert_eq!(hub.tick("q"), Vec::<String>::new(), "recovered once");
+    assert!(hub.stop().success());
+}
+
+/// A limit on its way to run out before its reset warns once in its window; what the job's first
+/// tick finds is recorded, not told.
+#[test]
+fn quota_warns_once_when_a_limit_runs_out_before_its_reset() {
+    let mut hub = hub_with_fake_omp(|_| {
+        "[jobs.q]\nkind = \"quota\"\nlevels = [99]\nenabled = false\n".to_string()
+    });
+    // (limit, per cent used, hours until its 5-hour window resets)
+    let limits = |all: &[(&str, u32, i64)]| {
+        let limits: Vec<serde_json::Value> = all
+            .iter()
+            .map(|(id, used, hours)| {
+                json!({ "id": id, "label": "5h", "resetsAt": now_ms() + hours * 3_600_000,
+                        "amount": { "used": used, "limit": 100, "unit": "percent" } })
+            })
+            .collect();
+        json!({ "generatedAt": now_ms(), "accountsWithoutUsage": [], "disabledCredentials": [],
+                "reports": [{ "provider": "acme", "fetchedAt": now_ms(), "limits": limits }],
+                "capacity": {} })
+        .to_string()
+    };
+    hub.fixture(
+        "omp",
+        "usage.json",
+        Some(&limits(&[("fast", 70, 2), ("calm", 10, 4)])),
+    );
+    hub.start();
+    assert_eq!(hub.tick("q"), Vec::<String>::new(), "baseline");
+    // 70 % three hours into five: gone in about 1h17m, before the reset in two hours.
+    hub.fixture(
+        "omp",
+        "usage.json",
+        Some(&limits(&[("fast", 70, 2), ("calm", 70, 2)])),
+    );
+    let events = hub.run_job("q");
+    assert_eq!(events.len(), 1, "{events:?}");
+    assert_eq!(events[0]["kind"], "quota.pace", "{events:?}");
+    assert_eq!(events[0]["subject"], "acme#1/calm", "{events:?}");
+    let text = events[0]["text"].as_str().unwrap();
+    assert!(text.contains("70%") && text.contains("1h17m"), "{text}");
+    assert_eq!(hub.tick("q"), Vec::<String>::new(), "once in a window");
+    // At an alert level the level's alert speaks, alone.
+    hub.fixture("omp", "usage.json", Some(&limits(&[("late", 99, 1)])));
+    assert_eq!(hub.tick("q"), ["quota.level"]);
+    assert!(hub.stop().success());
+}
+
+/// A login OMP dropped warns once while OMP lists it, and again when it is lost again after it
+/// came back; a login of a provider the job does not watch never warns.
+#[test]
+fn quota_warns_once_for_each_login_omp_dropped() {
+    let mut hub = hub_with_fake_omp(|_| {
+        "[jobs.q]\nkind = \"quota\"\nproviders = [\"acme\"]\nenabled = false\n".to_string()
+    });
+    let dropped = |logins: &[(&str, u64)]| {
+        let list: Vec<serde_json::Value> = logins
+            .iter()
+            .map(|(provider, id)| {
+                json!({ "id": id, "provider": provider, "type": "oauth",
+                        "cause": "oauth refresh failed", "disabledAtMs": now_ms() - 60_000 })
+            })
+            .collect();
+        json!({ "generatedAt": now_ms(), "reports": [], "accountsWithoutUsage": [],
+                "disabledCredentials": list, "capacity": {} })
+        .to_string()
+    };
+    // What is listed when the job first ticks is recorded, not reported.
+    hub.fixture("omp", "usage.json", Some(&dropped(&[("acme", 1)])));
+    hub.start();
+    assert_eq!(hub.tick("q"), Vec::<String>::new(), "baseline");
+    let listed = |more: &[(&str, u64)]| dropped(&[&[("acme", 1)], more].concat());
+    hub.fixture(
+        "omp",
+        "usage.json",
+        Some(&listed(&[("acme", 7), ("other", 3)])),
+    );
+    let events = hub.run_job("q");
+    assert_eq!(events.len(), 1, "{events:?}");
+    assert_eq!(events[0]["kind"], "quota.login_expired", "{events:?}");
+    assert_eq!(events[0]["subject"], "login:acme:7", "{events:?}");
+    // How long ago OMP dropped it is in the text as a value.
+    assert!(
+        events[0]["text"].as_str().unwrap().contains(" 1m "),
+        "{events:?}"
+    );
+    assert_eq!(hub.tick("q"), Vec::<String>::new(), "still dropped: once");
+    hub.fixture(
+        "omp",
+        "usage.json",
+        Some(&listed(&[("acme", 7), ("acme", 9)])),
+    );
+    assert_eq!(hub.tick("q"), ["quota.login_expired"], "a second login");
+    hub.fixture("omp", "usage.json", Some(&listed(&[("acme", 9)])));
+    assert_eq!(hub.tick("q"), Vec::<String>::new(), "one is back");
+    hub.fixture(
+        "omp",
+        "usage.json",
+        Some(&listed(&[("acme", 7), ("acme", 9)])),
+    );
+    assert_eq!(hub.tick("q"), ["quota.login_expired"], "lost again");
     assert!(hub.stop().success());
 }
 

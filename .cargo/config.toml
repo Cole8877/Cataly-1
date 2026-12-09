@@ -2,3 +2,7 @@
 # CMake 4 refuses unless this policy floor is set (CMake 3.x ignores it).
 [env]
 CMAKE_POLICY_VERSION_MINIMUM = "3.5"
+# The store uses none of these parts of the bundled SQLite (full-text search, R-trees, SOUNDEX, the
+# `dbstat` table and STAT4 statistics, which only `ANALYZE` fills): building without them makes
+# the binary about 0.5 MB smaller. libsqlite3-sys passes `-U` flags to the compiler after its own.
+LIBSQLITE3_FLAGS = "-USQLITE_ENABLE_FTS3 -USQLITE_ENABLE_FTS3_PARENTHESIS -USQLITE_ENABLE_FTS5 -USQLITE_ENABLE_RTREE -USQLITE_SOUNDEX -USQLITE_ENABLE_DBSTAT_VTAB -USQLITE_ENABLE_STAT4"
