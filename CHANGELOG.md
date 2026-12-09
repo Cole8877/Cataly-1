@@ -190,6 +190,10 @@
   run printed: linux-x64 21,080,984 bytes with voice and 12,384,656 without, linux-arm64
   17,190,712 and 10,636,976), and for the two macOS targets what `main` printed after it
   (darwin-arm64 16,140,688 and 9,560,992, darwin-x64 19,564,488 and 11,213,624).
+- The hub soak runs every week on one linux-x64 runner (`.github/workflows/soak.yml`), with the
+  service unit's allocator settings and a budget for the anonymous memory's slope
+  (`CATALY_SOAK_ANON_KIB`, measured in `docs/measurements.md`); a soak over it fails the run. It
+  never runs on a pull request.
 - CI's `cargo deny` job counts the packages the default and the voice release build depend on,
   proc macros included, on each release target (88 and 256 on linux-x64 today), and fails when a
   count differs from its line in `scripts/dependency-ceilings`. A pull request that adds a
