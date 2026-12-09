@@ -1,6 +1,6 @@
-# The most packages each build may link on each release target (scripts/dependency-count.sh).
-# A pull request that adds a package raises its lines here and says why; one that removes
-# packages lowers them. One line per build and target: <build> <target> <ceiling>.
+# The packages each build depends on, per release target (scripts/dependency-count.sh, proc
+# macros included). A pull request that changes a count sets it here, and one that adds a package
+# says why. One line per build and target: <build> <target> <count>.
 default linux-x64 88
 default linux-arm64 88
 default darwin-arm64 92
