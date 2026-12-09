@@ -108,6 +108,8 @@
   `docs/changelog/`.
 - Helpers that were byte-identical copies are one: `enabled()` and `installed_omp()` of the
   contract tests, and `short()` of the voice crate.
+- `docs/measurements.md` has the soak run on 0.2.12 and on `main` the same day (the same rise,
+  no descriptor, thread or task kept) and what wakes the idle hub, thread by thread.
 - CI's idle-memory step prints the hub's anonymous memory beside its resident memory and holds
   the Linux targets to a limit for it (half again above the first figures: 3,140 kB on linux-x64,
   3,488 kB on linux-arm64). `DESIGN.md` 2.3 names it as the figure to judge a change to what the
@@ -117,7 +119,8 @@
   (a `dimpl` release).
 - CI's size limits for the two Linux targets follow the smaller binary (about 2 % above what the
   run printed: linux-x64 21,080,984 bytes with voice and 12,384,656 without, linux-arm64
-  17,190,712 and 10,636,976). The macOS limits follow once `main` prints those targets.
+  17,190,712 and 10,636,976), and for the two macOS targets what `main` printed after it
+  (darwin-arm64 16,140,688 and 9,560,992, darwin-x64 19,564,488 and 11,213,624).
 
 ## 0.2.12 (2026-12-08)
 
