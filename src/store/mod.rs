@@ -50,6 +50,10 @@ pub(crate) enum StoreError {
     },
 }
 
+/// A [`Store::read`] closure with its result type erased.
+type ErasedRead =
+    Box<dyn FnOnce(&Reads) -> Result<Box<dyn std::any::Any + Send>, rusqlite::Error> + Send>;
+
 impl StoreError {
     pub(crate) fn class(&self) -> ErrorClass {
         match self {
@@ -432,6 +436,22 @@ impl Store {
         &self,
         f: impl FnOnce(&Reads) -> Result<T, rusqlite::Error> + Send + 'static,
     ) -> Result<T, StoreError> {
+        let value = self
+            .read_erased(Box::new(move |reads| {
+                f(reads).map(|v| Box::new(v) as Box<dyn std::any::Any + Send>)
+            }))
+            .await?;
+        value
+            .downcast::<T>()
+            .map(|v| *v)
+            .map_err(|_| StoreError::Io("read task: result type mismatch".into()))
+    }
+
+    /// The one copy of [`Store::read`]'s blocking-pool machinery, shared by every caller.
+    async fn read_erased(
+        &self,
+        f: ErasedRead,
+    ) -> Result<Box<dyn std::any::Any + Send>, StoreError> {
         let pool = Arc::clone(&self.readers);
         tokio::task::spawn_blocking(move || {
             let reads = pool.take()?;

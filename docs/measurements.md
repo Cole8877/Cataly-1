@@ -1091,3 +1091,67 @@ its fields; none needed the whole-entry fallback.
 
 Not measured: the hub itself with these reads (the figures are the functions on the owner's file,
 not a hub run), the musl release build, and a wake of Cataly end to end after the change.
+
+## The generic paths built once (2026-12-09, Linux x64, `--features voice`, stripped)
+
+Three pieces of code were compiled once for every type they were used with. Each now has one body
+behind a thin generic front; what they do is unchanged. Same machine, same source otherwise, the
+release profile as shipped:
+
+| Build | Bytes | Change |
+| --- | --- | --- |
+| `main` (`9c6e4393`) | 21,878,424 | |
+| + `Store::read` and `Supervisor::spawn` with their types erased | 21,230,616 | -647,808 |
+| + the relay pipeline's relay-independent part (`pipeline::Core`) | 20,960,920 | -269,696 |
+
+From their symbols the first two had been estimated at 0.3 to 0.4 MB together; the fall is
+larger. A read now boxes its closure and its result (two small allocations). The pipeline calls a relay through a vtable in the places that run
+once per request or answer (the answer room's lookup, the seen and done marks, the stop reply, the
+room's facts); posting an answer's parts is still compiled for each relay.
+
+Not done: the two embedded panel images (194,580 bytes together). They are already progressive
+JPEGs at quality 85 with 4:2:0 colour. A second lossy pass at quality 80 would save 70 KB (0.3 % of
+the binary) at a PSNR of 35 dB against the present files, on the owner's artwork.
+
+### `opt-level = "s"` for the voice crates off the audio path: not taken
+
+The setting tried on 0.2.12 (20 crates: `openmls` and its parts, `davey`, `str0m` and its parts,
+`dimpl`, `sctp-proto`, `rcgen` and four more) saved 1,159,680 bytes and showed 1.5 MB more idle
+resident memory in its one run. Measured again:
+
+| | As released | With the setting |
+| --- | --- | --- |
+| Idle, empty config, 10 s after `status` answers (8 runs each; mean, range) | 14.3 MB (13.7-14.9) | 14.8 MB (14.3-15.2) |
+| of that, anonymous | 3.2 MB (2.8-3.6) | 3.4 MB (3.0-3.7) |
+| of that, pages of the program file | 11.1 MB (10.8-11.4) | 11.5 MB (11.3-11.6) |
+| Idle with voice configured, before a call (`voice_hub measure`, 4 samples each) | 16.0-16.5 MB | 17.2-17.9 MB |
+| CPU during a call, Discord WebSocket and GPT-Live WebRTC (2 runs each) | 3.6-3.8 % and 5.6-6.9 % | 3.5-4.1 % and 5.7-6.5 % |
+| Speech end to first audio out | 341-399 ms | 338-378 ms |
+
+The first three rows are the 0.2.12 binaries of that experiment; the last three are this branch
+built both ways, while other builds ran on the machine. A call costs the same either way. The
+memory is real: with an empty config 0.4 MB more of the program file stays resident and the
+anonymous part differs by less than its spread; with voice configured the idle hub holds about
+1.2 MB more (not split into its parts). A hub runs for weeks, so 1.2 MB of memory for 1.2 MB of
+disk is not taken.
+
+### AWS-LC in the voice build
+
+`aws-lc-rs` and `aws-lc-sys` (a C library built with cmake and NASM) come in through one edge:
+`str0m-rust-crypto 0.7.0` enables `dimpl`'s `rcgen` feature without condition, and `dimpl 0.9.0`
+makes its self-signed DTLS certificate with `rcgen` on `aws-lc-rs`. No feature of Cataly's can cut
+that edge, and supplying our own certificate does not remove the dependency (tried: 256 bytes
+larger). Everything else in the tree already runs on `ring` (HTTPS and WebSockets) or RustCrypto
+(SRTP, DAVE).
+
+The fix is merged upstream and not released: dimpl pull request 225 (merged 2026-12-07) makes the
+certificate through the selected crypto provider; str0m pull request 1222 waits for that release.
+A throwaway copy built with `dimpl` at that commit was 19,748,248 bytes, 2,130,176 fewer (-9.7 %),
+with no AWS-LC string left, and passed `transports` (23, real str0m-to-str0m DTLS handshakes) and
+`voice_hub` (23). Nineteen crates leave the lock file and seven come in (ML-KEM and SHA-3, all
+MIT or Apache-2.0). With that release the DTLS handshake of the GPT-Live WebRTC link moves from
+AWS-LC to RustCrypto; a live call has to be tried then. Cataly's side is a version bump.
+
+The doubled RustCrypto generations (40 crate pairs) wait on `davey` and `openmls`: only the
+`openmls 0.10` release candidates are wholly on the new generation, and `davey 0.2.0` is the
+newest `davey`.

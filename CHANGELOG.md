@@ -45,6 +45,10 @@
   example `note must be one line of 1 to 300 characters; and no model: give one or set [work]
   model`), where it named the first only and Cataly found the next by calling again. A call with
   one fault is refused in the same words as before, and a refused call still opens nothing.
+- The release binary is smaller again: on linux-x64 with voice, 20,960,920 bytes where `main`
+  built 21,878,424 (-4.2 %). Store reads, supervised hub tasks and the part of the relay pipeline
+  that does not depend on the relay are each built once, where every caller, task and relay had
+  its own copy. Nothing they do changes.
 
 ### Internal
 
@@ -67,6 +71,12 @@
   source message's read was left out, and what one call to Discord's API costs from there.
 - `docs/measurements.md` has one hour of real use by stage: where the time of a message and of a
   work session went, what waking Cataly costs, and the session-file reads before and after.
+- `docs/measurements.md` has the binary after each of those three changes, why the panel images
+  were left as they are, and what removing AWS-LC from the voice build gives (2.1 MB) and waits on
+  (a `dimpl` release).
+- CI's size limits for the two Linux targets follow the smaller binary (about 2 % above what the
+  run printed: linux-x64 21,080,984 bytes with voice and 12,384,656 without, linux-arm64
+  17,190,712 and 10,636,976). The macOS limits follow once `main` prints those targets.
 
 ## 0.2.12 (2026-12-08)
 
