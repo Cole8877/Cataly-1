@@ -901,7 +901,7 @@ lines; the panel words them, in `[hub] language`, and the event log keeps them a
 | `banner` | string | none | absolute path, or from your home folder as `~/…` | A PNG or JPEG image for the panel's banner, up to 8 MiB; 1024×341 (3:1) fits best. Unset shows the embedded artwork. |
 | `thumbnail` | string | none | absolute path, or from your home folder as `~/…` | A PNG or JPEG image for the alerts' thumbnail, up to 8 MiB; 512×512 fits best. Unset shows the embedded artwork. |
 | `alerts.pressure` | boolean | `true` | | Post when the host is low on memory or disk (`host.low`). |
-| `alerts.quota` | boolean | `true` | | Post when a provider limit reaches an alert level (`quota.level`). |
+| `alerts.quota` | boolean | `true` | | Post when a provider limit reaches an alert level (`quota.level`) or OMP dropped a login (`quota.login_expired`). |
 | `alerts.jobs` | boolean | `true` | | Post when a job routed here fails twice in a row. |
 | `alerts.backup` | boolean | `true` | | Post when a backup is refused (`backup.refused`). |
 | `alerts.github` | boolean | `true` | | Post GitHub news: `github.pr`, `github.notification`, `pr.feedback`, `pr.check_failed`, `pr.merged`. |
@@ -1195,7 +1195,14 @@ ops panel show every limit.
 (it did from 0.2.4 to 0.2.9, keeping `config.toml.before-0.2.4`).
 
 Events: `quota.level` (`limit`, `provider`, `account`, `percent`, `window`, `reset_in`),
-`quota.recovered` (`limit`, `provider`, `account`, `percent`).
+`quota.recovered` (`limit`, `provider`, `account`, `percent`), `quota.login_expired` (`provider`,
+`since`).
+
+`quota.login_expired` comes once for each login OMP dropped by itself, as `omp usage` lists it: an
+OAuth login whose refresh failed or that the provider revoked, with no working login of the same
+account. Sessions on that account fail until someone signs in again with `omp login`. The event
+names the provider and how long ago OMP dropped the login, never the account. A login lost again
+after it came back is reported again. `providers` limits this as it limits the levels.
 
 #### `backup`: commit and push a folder
 

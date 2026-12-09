@@ -11,7 +11,7 @@ use super::Tick;
 use crate::config::owner::Quota;
 use crate::jobs::duration_ms;
 use crate::jobs::event::{Emit, EventKind, Severity};
-use crate::omp::usage::{Limit, periodic_age_ms};
+use crate::omp::usage::{ExpiredLogin, Limit, periodic_age_ms};
 
 /// The band of a used share: the highest level reached, 0 below all.
 fn band(percent: f64, levels: &[u8]) -> u8 {
@@ -69,6 +69,7 @@ pub(super) async fn tick(t: &mut Tick<'_>, q: &Quota) -> Result<(), String> {
             {
                 bands(t, q, l);
             }
+            logins(t, q, &snapshot.usage.expired_logins);
         }
         // Unavailable data keeps the last bands.
         (error, _) => t.soft_failure = Some(error.unwrap_or_else(|| "no usage data".into())),
@@ -114,6 +115,36 @@ fn bands(t: &mut Tick<'_>, q: &Quota, l: &Limit) {
                 .with("provider", &l.provider)
                 .with("account", l.account)
                 .with("percent", shown),
+        );
+    }
+}
+
+/// One warning for each login OMP dropped: it is listed now and was not at the tick before. A login
+/// OMP no longer lists is working again or gone, so a later loss of it warns again.
+fn logins(t: &mut Tick<'_>, q: &Quota, expired: &[ExpiredLogin]) {
+    const LOGIN: &str = "login";
+    let now: Vec<(String, &ExpiredLogin)> = expired
+        .iter()
+        .filter(|l| q.providers.is_empty() || q.providers.contains(&l.provider))
+        .map(|l| (format!("login:{}:{}", l.provider, l.id), l))
+        .collect();
+    for (key, state) in t.memory.with_condition(LOGIN) {
+        if state == "expired" && !now.iter().any(|(k, _)| *k == key) {
+            t.memory.transition(&key, LOGIN, "back");
+        }
+    }
+    for (key, login) in now {
+        if !t.memory.transition(&key, LOGIN, "expired") || t.first {
+            continue;
+        }
+        let since = login.since_ms.map_or_else(
+            || "an unknown time".to_string(),
+            |since| duration_text(t.now - since),
+        );
+        t.emit(
+            Emit::new(EventKind::QuotaLoginExpired, Severity::Warning, true, &key)
+                .with("provider", &login.provider)
+                .with("since", since),
         );
     }
 }

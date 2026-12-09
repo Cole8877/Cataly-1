@@ -244,7 +244,7 @@ fn act(e: &EventRecord) -> Act {
         // The key 0.2.10 gave its pressure alert, so a card opened before the update closes too.
         "host.low" => Act::Open("pressure".into(), AlertKind::Pressure),
         "host.cleared" => Act::Close("pressure".into()),
-        "quota.level" => Act::Once(AlertKind::Quota),
+        "quota.level" | "quota.login_expired" => Act::Once(AlertKind::Quota),
         "backup.refused" => Act::Open(key("backup"), AlertKind::Backup),
         "backup.clean" => Act::Close(key("backup")),
         "github.pr" | "github.notification" | "pr.feedback" | "pr.check_failed" | "pr.merged" => {

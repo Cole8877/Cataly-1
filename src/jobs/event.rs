@@ -58,6 +58,7 @@ pub(crate) enum EventKind {
     PrReopened,
     QuotaLevel,
     QuotaRecovered,
+    QuotaLoginExpired,
     BackupRefused,
     BackupClean,
     BackupPushFailed,
@@ -127,7 +128,7 @@ type KindRow = (
     &'static str,
 );
 
-const KINDS: [KindRow; 67] = [
+const KINDS: [KindRow; 68] = [
     (
         EventKind::HubStarted,
         "hub.started",
@@ -288,6 +289,12 @@ const KINDS: [KindRow; 67] = [
         "quota.recovered",
         &["limit", "provider", "account", "percent"],
         "quota {provider} account {account} {limit} is back to {percent}%",
+    ),
+    (
+        EventKind::QuotaLoginExpired,
+        "quota.login_expired",
+        &["provider", "since"],
+        "OMP dropped a login for {provider} {since} ago; it works again after `omp login`",
     ),
     (
         EventKind::BackupRefused,

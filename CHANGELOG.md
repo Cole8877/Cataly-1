@@ -28,6 +28,14 @@
 
 ### Changes
 
+- A quota job says when OMP dropped a login. OMP removes an OAuth login by itself when its refresh
+  fails or the provider revokes it, and until now only failing sessions showed it. `omp usage`
+  already lists such logins; the job now sends `quota.login_expired` once for each (provider and
+  how long ago, never the account), and the ops channel posts it under `alerts.quota`. Signing in
+  again with `omp login` ends it; a login lost again later is reported again. A job's first tick
+  only records what is listed, as it does for levels. Nothing is stored that 0.2.11 or 0.2.12
+  cannot read; a config that names the new event (a template or a route for it) is one they
+  refuse, so take that line out before rolling back.
 - `cataly status stats --json` shows where an answer's time goes, per relay (`discord_answer`,
   `telegram_answer`, `slack_answer`): one read of the waiting answers, one lookup of the room an
   answer goes to, one part's post, and an answer stored to its first part's post stored. Nothing

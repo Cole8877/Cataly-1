@@ -1370,6 +1370,13 @@ pub(crate) fn line(r: &Recent, lang: Language) -> String {
                 format!("🔋 {p} usage at {pc}%"),
             )
         }
+        "quota.login_expired" => {
+            let p = get(r, "provider");
+            pick(
+                format!("🔑 {p} 로그인이 만료됐어요. `omp login`으로 다시 로그인해 주세요"),
+                format!("🔑 {p} login expired. Sign in again with `omp login`"),
+            )
+        }
         "quota.recovered" => {
             let (p, pc) = (get(r, "provider"), get(r, "percent"));
             pick(
