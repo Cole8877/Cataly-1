@@ -1173,8 +1173,25 @@ figures; the counts are not affected.
 | Resident memory | 17.9-18.2 MB | 19.8 MB at start, 22.3 MB after the first backup tick, 32.8 MB after the second |
 | of that, anonymous | 4.5-4.8 MB | 4.6 MB at start, 18.9 MB after the second backup tick |
 
-The `gh` starts fell as intended. Nothing here shows the answer path: no message came in that hour,
-so the reads of the session file and the answer's stages were not exercised on the hub.
+The `gh` starts fell as intended. No message came in that hour. Eight hours later the owner wrote
+six requests on Discord in ten minutes (Cataly woke from sleep for the first; the session file was
+14.7 MB), and two more messages were given from the command line. `cataly status stats` on that
+hub, beside the hour measured on the build before the session-file reads changed (`f3f67871`, same
+hub, same session):
+
+| Stage | Before the reads changed | This build |
+| --- | --- | --- |
+| One read of the waiting answers (`read`) | p50 2.1 ms, p90 48.7, p99 128.6, max 149.5 (287) | p50 0.4 ms, p90 24.1, p99 41.9, max 45.9 (75) |
+| Answer stored to first part posted (`first_part`) | p50 463 ms (12) | p50 490 ms (6) |
+| One part's post (`post`) | p50 428 ms (15) | p50 454 ms (6) |
+| Prompt written to its entry found in the session file (`confirm`) | p50 141 ms (19) | p50 128 ms (9) |
+| The hub's part of a wake (`wake`) | p50 5.9 ms, max 16.3 (14) | p50 9.5 ms, max 18.1 (8) |
+| Store commit | p50 16.9 ms (427) | p50 17.6 ms (1,000) |
+
+The read of the waiting answers is the stage the change was for: its slow end fell to a third. The
+posts are Discord's time and did not move. The hub's part of a wake holds one store commit, and
+eight samples do not tell 9.5 ms from 5.9 ms. Not measured: the whole of the wake from sleep (the
+log has when Cataly woke, not when the message arrived), and a work session opened on this build.
 
 What stands out is the backup job. Its tick every 30 minutes is where the hub's own CPU now goes
 (2.8 s, 2.0 s and 0.9 s in three ticks, against 1.9 s for everything else in an hour), and each of
@@ -1184,3 +1201,5 @@ commit to look for secrets, one session file here holds a key, so the tick is re
 committed, and the next tick stages and reads the same files again, two of 14.6 MB among them. A
 backup that goes through reads a file once. The idle hour of 0.2.12 above was measured while the
 backup still went through.
+
+The owner had the key taken out of the file that afternoon; the next tick committed.
