@@ -28,6 +28,11 @@
 
 ### Changes
 
+- A work session whose goal is still active but that has stopped taking turns is no longer missed.
+  After 15 minutes settled idle, with no dialog open and no message waiting undelivered, the owner
+  gets one alert in its thread, else the room it started from, else the home room; a new turn
+  starts a new idle stretch. A work session without a thread no longer drops the last words of a
+  turn that made no report: Cataly hears them with its next wake, marked as not posted.
 - Cataly answers questions about itself from the reference of the version that runs: its
   guidance tells it to read `docs/config.md` at the running version's tag instead of answering
   from memory. A work session's proof names what it did not check, in its `evidence`, so you see
