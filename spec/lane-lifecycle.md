@@ -286,7 +286,10 @@ and operation. Without that word the original guards hold.
     reads back live now; no undelivered accepted messages. Unsent work or a failing signal turns into an automatic
     objection naming the reasons. Undelivered messages or a busy lane postpone the settle; it is retried every 30 s.
 57. A lead close runs exactly the same checks, without the window. It may attach a lesson (rule plus evidence) that
-    is handed to the lessons area only after a successful close. Removed in 0.2.11: the close lesson.
+    is handed to the lessons area only after a successful close. Removed in 0.2.11: the close lesson. Changed in
+    0.2.13: a submitted lane's recorded proof stands and no check runs again (one that passed may fail once the work
+    went on, such as a merged pull request). While the proof runs, or its owner items wait for the owner, the close
+    is refused and says so; a proof that passed closes with only the unsent work read again.
 58. Close commit: confirm the session is idle with no open dialog and matches the record, then record the close intent
     (note, check results, identity including process start time) in the lane record. From then on no claim,
     objection or message changes the decision. Then ask OMP to shut the session down, wait up to 30 s for the process

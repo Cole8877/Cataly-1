@@ -46,6 +46,18 @@
   model`), where it named the first only and Cataly found the next by calling again. A call with
   one fault is refused in the same words as before, and a refused call still opens nothing.
 
+### Fixes
+
+- A submitted work session no longer fails Cataly's close on checks it already passed.
+  `work.close` ran every check again and counted an owner check as failing, so a work session
+  waiting for your confirmation could never be closed that way, and one whose checks passed
+  could fail later, for example a check of an open pull request once you merged it. Now the
+  recorded proof stands. While your confirmation is pending, the close says so and names the
+  proof card's button or your own message. A proof that passed closes with only
+  unsent work checked again. A work session that never submitted runs its checks as before, and
+  the owner's word still overrides failing checks. A pending owner item reads `owner confirmation: …`
+  (`주인님 확인: …` on the card) instead of `owner owner confirmation: …`.
+
 ### Internal
 
 - `docs/measurements.md` records the 0.2.12 baseline: the idle hub's own CPU and that of the
