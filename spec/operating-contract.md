@@ -46,7 +46,7 @@ supervision timers, delivery locks) are referenced, not repeated.
 | OPC-22 | Later work goes to a backlog started by an hourly planner | lead | DROP | Covered by the coordination area; not part of the contract text. |
 | OPC-23 | Substantive work gets its own thread before execution; quick questions answered in place | lead | KEEP | [both] Model decides "substantive"; daemon creates the thread at launch. Removed in 0.2.11: the lead does the work itself with OMP subagents and opens a thread only for a lane. |
 | OPC-24 | Follow-ups continue in the original thread; an archived thread the owner writes in comes back to life | lead | KEEP | [code] Daemon routes and unarchives. |
-| OPC-25 | Thread title carries a status word and a single edited status line with elapsed time; archive when done | lead | SIMPLIFY | [code] Daemon sets title and archive from lane state; drop removing the seen mark at the end. Changed in 0.2.11: the status is the tag of the lane's post in the work-session forum and the ops panel's lanes line; titles carry none and nothing is archived. |
+| OPC-25 | Thread title carries a status word and a single edited status line with elapsed time; archive when done | lead | SIMPLIFY | [code] Daemon sets title and archive from lane state; drop removing the seen mark at the end. Changed in 0.2.11: the status is the tag of the lane's post in the work-session forum and the ops panel's lanes line; titles carry none and nothing is archived. Changed in 0.2.13: the last open lane's close archives its thread again. |
 | OPC-26 | Finished files posted at once, in the main channel; before/after for visual changes | lead | SIMPLIFY | [prompt] Keep "deliver artefacts immediately"; channel choice becomes config. |
 | OPC-27 | Report only state changes (new evidence, new failure, completion, real blocker), once per transition, no narration, no invented percentages or ETAs | lead, lanes | KEEP | [both] Prompt rule; daemon suppresses an identical repeat. Lane prompt sentence removed in 0.2.11. |
 | OPC-28 | Never start a goal, timer or polling turn just to produce a status update | lead, lanes | KEEP | [code] Cadence is a daemon timer; the extension refuses goal creation without executable work. |
@@ -171,7 +171,8 @@ Verdict count: KEEP 67, SIMPLIFY 21, DROP 5.
 19. The daemon sets the thread title prefix to a working, waiting or done word from lane state, keeps one edited
     status line with elapsed time, and archives the thread on close. An owner message in an archived thread
     unarchives it and marks it working. Changed in 0.2.11: no title prefix and no archive; the status is the tag
-    of the lane's post in the work-session forum, else only the ops panel's lanes line.
+    of the lane's post in the work-session forum, else only the ops panel's lanes line. Changed in 0.2.13: the
+    thread is archived on the close of the last open lane on it; an owner message opens it again.
 
 ### Progress reporting
 

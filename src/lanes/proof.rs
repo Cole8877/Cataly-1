@@ -572,7 +572,14 @@ impl<R: Runtime> Lanes<R> {
         {
             return Err("submission receipt mismatch".into());
         }
+        let created = proof.receipt.is_none();
         proof.receipt = Some(receipt);
+        // A card posted after the close opened the finished thread again on Discord. Before the
+        // receipt is saved: a hub that stops in between finds the card by its marker and comes
+        // back here.
+        if created && rec.state == State::Closed {
+            self.status_word(&rec).await;
+        }
         self.save(&rec, Some(rev), None).await.map(|_| ())
     }
 

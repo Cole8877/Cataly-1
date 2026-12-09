@@ -446,8 +446,9 @@ is the work-session forum, the one named `#cataly-work` first; `cataly setup` ma
 so, and one you renamed still counts. A work session opened from your message is a post there only
 when the forum shows it to exactly who sees your message (the same server and the same permission
 overwrites as the message's channel, or its thread's parent); the post starts with a link to your
-message, and its status is the post's tag; your own tags stay, and a post is never archived. From a
-channel with other overwrites (a private one, say), a DM, or when there is no such forum or it is
+message, and its status is the post's tag; your own tags stay. When the last work session on it
+closes, the thread or post is archived (your message there opens it again). From a channel with
+other overwrites (a private one, say), a DM, or when there is no such forum or it is
 gone, a work session's thread opens on your message and its status shows only on the ops panel's
 work-session line. Work session thread titles carry no status word (one an earlier version put there
 comes off at the next status change).

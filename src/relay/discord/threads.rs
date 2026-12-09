@@ -1,6 +1,6 @@
 //! Lane threads on Discord (DISC-OUT-11 to 13, DISC-IN-22, OJ-28, EVR-14; DESIGN 12.2 C17): report
 //! posts with deterministic nonces, the lane's status as a tag of its post in the work-session
-//! forum (read fresh each time, never from a saved copy; a thread is never archived), and thread
+//! forum (read fresh each time, never from a saved copy; done archives the thread), and thread
 //! creation from an owner message after its source is proven: a post in that forum, else a thread
 //! on the message. Thread discovery for intake stays in `intake` (DISC-IN req. 8-10).
 
@@ -360,27 +360,35 @@ impl DiscordThreads {
                 }
             }
         }
-        if body.is_empty() {
-            return Ok(());
-        }
-        // An archived thread takes an edit only with being opened again.
-        if channel
+        let archived = channel
             .pointer("/thread_metadata/archived")
             .and_then(Value::as_bool)
-            .unwrap_or(false)
-        {
-            body.insert("archived".into(), json!(false));
+            .unwrap_or(false);
+        // A finished thread is archived; its tag or title changes in the same edit.
+        let archive = status == ThreadStatus::Done;
+        let path = format!("/channels/{thread}");
+        let edit = |body: Value| {
+            rest.call(
+                "PATCH channels",
+                Method::PATCH,
+                &path,
+                Some(body),
+                Kind::Idempotent,
+            )
+        };
+        // A finished thread stays archived; one working again is opened.
+        if body.is_empty() && archived == archive {
+            return Ok(());
         }
-        rest.call(
-            "PATCH channels",
-            Method::PATCH,
-            &format!("/channels/{thread}"),
-            Some(Value::Object(body)),
-            Kind::Idempotent,
-        )
-        .await
-        .map(drop)
-        .map_err(|e| e.why)
+        // An archived thread takes an edit only with being opened again, and is archived after.
+        if archived || archive {
+            body.insert("archived".into(), json!(!archived));
+        }
+        edit(Value::Object(body)).await.map_err(|e| e.why)?;
+        if archived && archive {
+            edit(json!({ "archived": true })).await.map_err(|e| e.why)?;
+        }
+        Ok(())
     }
 
     async fn create_now(
@@ -833,7 +841,8 @@ mod tests {
         assert_eq!(listings.count(), 1);
     }
 
-    /// A post's status tag replaces the one before; the owner's own tags stay; nothing is archived.
+    /// A post's status tag replaces the one before; the owner's own tags stay; a finished post is
+    /// archived in the same edit.
     #[tokio::test]
     async fn the_status_is_the_posts_tag() {
         let (set, seen) = status(
@@ -848,9 +857,98 @@ mod tests {
         )
         .await;
         assert_eq!(set, Ok(()));
+        assert_eq!(seen.len(), 4);
         let (line, body) = &seen[3];
         assert!(line.starts_with("PATCH /api/channels/50 "), "{line}");
-        assert_eq!(body, &json!({ "applied_tags": ["79", "73"] }));
+        assert_eq!(
+            body,
+            &json!({ "applied_tags": ["79", "73"], "archived": true })
+        );
+    }
+
+    /// A finished thread Discord already archived, its tag in place, is left as it is.
+    #[tokio::test]
+    async fn an_archived_finished_post_edits_nothing() {
+        let (set, seen) = status(
+            ThreadStatus::Done,
+            &[
+                json!({ "id": "50", "type": 11, "parent_id": "15", "name": "Fix login",
+                    "applied_tags": ["73"], "thread_metadata": { "archived": true } }),
+                listing(),
+                forum(),
+            ],
+        )
+        .await;
+        assert_eq!(set, Ok(()));
+        assert!(seen.iter().all(|(line, _)| line.starts_with("GET ")));
+    }
+
+    /// An archived post whose tag changes to Done is opened for the edit and archived after it.
+    #[tokio::test]
+    async fn an_archived_post_finishing_is_archived_again() {
+        let (set, seen) = status(
+            ThreadStatus::Done,
+            &[
+                json!({ "id": "50", "type": 11, "parent_id": "15", "name": "Fix login",
+                    "applied_tags": ["72"], "thread_metadata": { "archived": true } }),
+                listing(),
+                forum(),
+                json!({ "id": "50" }),
+                json!({ "id": "50" }),
+            ],
+        )
+        .await;
+        assert_eq!(set, Ok(()));
+        let patches: Vec<&Value> = seen
+            .iter()
+            .filter(|(line, _)| line.starts_with("PATCH /api/channels/50 "))
+            .map(|(_, body)| body)
+            .collect();
+        assert_eq!(
+            patches,
+            [
+                &json!({ "applied_tags": ["73"], "archived": false }),
+                &json!({ "archived": true }),
+            ]
+        );
+    }
+
+    /// A finished thread outside the forum, with nothing else to change, is archived.
+    #[tokio::test]
+    async fn a_finished_thread_is_archived() {
+        let (set, seen) = status(
+            ThreadStatus::Done,
+            &[
+                json!({ "id": "50", "type": 11, "parent_id": "10", "name": "Fix login",
+                    "thread_metadata": { "archived": false } }),
+                listing(),
+                json!({ "id": "50" }),
+            ],
+        )
+        .await;
+        assert_eq!(set, Ok(()));
+        let (line, body) = &seen[2];
+        assert!(line.starts_with("PATCH /api/channels/50 "), "{line}");
+        assert_eq!(body, &json!({ "archived": true }));
+    }
+
+    /// A finished thread outside the forum whose work resumes is opened again.
+    #[tokio::test]
+    async fn an_archived_thread_working_again_is_opened() {
+        let (set, seen) = status(
+            ThreadStatus::Working,
+            &[
+                json!({ "id": "50", "type": 11, "parent_id": "10", "name": "Fix login",
+                    "thread_metadata": { "archived": true } }),
+                listing(),
+                json!({ "id": "50" }),
+            ],
+        )
+        .await;
+        assert_eq!(set, Ok(()));
+        let (line, body) = &seen[2];
+        assert!(line.starts_with("PATCH /api/channels/50 "), "{line}");
+        assert_eq!(body, &json!({ "archived": false }));
     }
 
     /// A tag already in place needs no edit.

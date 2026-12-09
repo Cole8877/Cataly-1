@@ -29,7 +29,7 @@ decision to write to Discord has been made.
 | DISC-OUT-08 | Read receipt reaction on admitted owner messages; general reactions | daemon, sessions | KEEP | Owner relies on it to know a message was taken. |
 | DISC-OUT-09 | Track what the owner is owed and remind the lead before it stops | lead | SIMPLIFY | Mostly structural once the daemon posts the answer itself; keep a small fallback. |
 | DISC-OUT-10 | Durable record of confirmed replies, linkable to reports | lead, reports | MERGE into DISC-OUT-07 | The reply outbox already holds the confirmed IDs; no second log. |
-| DISC-OUT-11 | Create threads (text, from a message, forum posts with tags); change title, tags, archive | lead | KEEP | Work is organised in threads. Changed in 0.2.11: a lane's thread is a post in the work-session forum (a watched forum with every status tag) when that forum shows it to exactly who sees the source; nothing is archived. |
+| DISC-OUT-11 | Create threads (text, from a message, forum posts with tags); change title, tags, archive | lead | KEEP | Work is organised in threads. Changed in 0.2.11: a lane's thread is a post in the work-session forum (a watched forum with every status tag) when that forum shows it to exactly who sees the source. Changed in 0.2.13: the last open lane's close archives its thread. |
 | DISC-OUT-12 | Mark a thread done or working through a title prefix | lead | KEEP | Cheap, visible progress signal. Changed in 0.2.11: the status is the forum post's tag and the ops panel's lanes line, never a title prefix. |
 | DISC-OUT-13 | Crash-safe, once-only thread creation for a lane, bound to the owner's original message | lanes | SIMPLIFY | Keep write-ahead idempotency; drop separate lock files and CLI layering. |
 | DISC-OUT-14 | Ledger of threads the bot started so replies in them are watched (Slack) | Slack | MERGE into the Slack spec | Discord threads are discovered natively; this is Slack-only. |
@@ -326,7 +326,11 @@ Totals: KEEP 12, SIMPLIFY 8, MERGE 4, DROP 4.
     tag of the lane's post in the work-session forum, read fresh each time, replacing the other
     status tags and keeping the owner's own; outside that forum the ops panel's lanes line shows
     it. A status word an earlier version put in front of a title comes off at the next change.
-    Nothing is archived.
+    Changed in 0.2.13: "done" also archives the thread, in the same edit as its tag; an edit of a
+    message in an archived thread opens the thread for it and archives it again, and a proof card
+    posted after the close (which opens the thread) is followed by the thread's status again. A
+    thread "done" is refused for (req. 52) is not archived, and a thread no lane uses is left to
+    Discord's inactivity archive.
 52. Only the lead may set thread status, and "done" is refused while any open lane is bound to that
     thread. Changed in 0.2.11: the daemon sets it from lane state, with the same refusal.
 53. A lane may create or change a thread only through a request bound to the owner's original

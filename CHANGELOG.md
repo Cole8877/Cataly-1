@@ -50,6 +50,14 @@
   confirm as `awaiting_owner`, and its line on the ops panel's work-session list comes first with
   ✅ 확인 (Confirm) in place of Stop. The button does what the proof card's 정리 (Finish) does, and
   only you can press it.
+- A closed work session's thread or forum post is archived again, as before 0.2.11, so finished
+  work leaves the active thread list; the post keeps its 끝남 tag and your own tags. A thread another
+  open work session still uses is not archived, and your message in an archived one opens it again
+  as Discord always does. When Cataly edits a message in an archived thread (the proof card turning
+  끝남, a closed question), it opens the thread for that edit and archives it again; a proof card
+  posted there after the close is followed by archiving it again. A thread with no work session is
+  left to Discord's own archiving after inactivity. Rolled back to 0.2.12, Cataly archives nothing
+  and leaves archived threads as they are.
 
 ### Fixes
 
