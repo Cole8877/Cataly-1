@@ -1236,6 +1236,14 @@ fn transcript_rollover_keeps_new_input_and_the_old_conversation() {
     let first = original(&mut w);
     let old = &first["session"]["session_file"];
     let len = 56 * 1024 * 1024;
+    // OMP appends its answer after the request `original` waits for. Written behind the new
+    // length, it would make the old file longer than `len` without the rollover touching it.
+    w.hub.until(Duration::from_secs(20), || {
+        std::fs::read_to_string(old.as_str().unwrap())
+            .unwrap()
+            .contains("\"role\":\"assistant\"")
+            .then_some(())
+    });
     grow_transcript(&first, len);
 
     assert!(
