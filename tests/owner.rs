@@ -377,6 +377,62 @@ fn quota_warns_once_per_level_and_recovers_once() {
     assert!(hub.stop().success());
 }
 
+/// A login OMP dropped warns once while OMP lists it, and again when it is lost again after it
+/// came back; a login of a provider the job does not watch never warns.
+#[test]
+fn quota_warns_once_for_each_login_omp_dropped() {
+    let mut hub = hub_with_fake_omp(|_| {
+        "[jobs.q]\nkind = \"quota\"\nproviders = [\"acme\"]\nenabled = false\n".to_string()
+    });
+    let dropped = |logins: &[(&str, u64)]| {
+        let list: Vec<serde_json::Value> = logins
+            .iter()
+            .map(|(provider, id)| {
+                json!({ "id": id, "provider": provider, "type": "oauth",
+                        "cause": "oauth refresh failed", "disabledAtMs": now_ms() - 60_000 })
+            })
+            .collect();
+        json!({ "generatedAt": now_ms(), "reports": [], "accountsWithoutUsage": [],
+                "disabledCredentials": list, "capacity": {} })
+        .to_string()
+    };
+    // What is listed when the job first ticks is recorded, not reported.
+    hub.fixture("omp", "usage.json", Some(&dropped(&[("acme", 1)])));
+    hub.start();
+    assert_eq!(hub.tick("q"), Vec::<String>::new(), "baseline");
+    let listed = |more: &[(&str, u64)]| dropped(&[&[("acme", 1)], more].concat());
+    hub.fixture(
+        "omp",
+        "usage.json",
+        Some(&listed(&[("acme", 7), ("other", 3)])),
+    );
+    let events = hub.run_job("q");
+    assert_eq!(events.len(), 1, "{events:?}");
+    assert_eq!(events[0]["kind"], "quota.login_expired", "{events:?}");
+    assert_eq!(events[0]["subject"], "login:acme:7", "{events:?}");
+    // How long ago OMP dropped it is in the text as a value.
+    assert!(
+        events[0]["text"].as_str().unwrap().contains(" 1m "),
+        "{events:?}"
+    );
+    assert_eq!(hub.tick("q"), Vec::<String>::new(), "still dropped: once");
+    hub.fixture(
+        "omp",
+        "usage.json",
+        Some(&listed(&[("acme", 7), ("acme", 9)])),
+    );
+    assert_eq!(hub.tick("q"), ["quota.login_expired"], "a second login");
+    hub.fixture("omp", "usage.json", Some(&listed(&[("acme", 9)])));
+    assert_eq!(hub.tick("q"), Vec::<String>::new(), "one is back");
+    hub.fixture(
+        "omp",
+        "usage.json",
+        Some(&listed(&[("acme", 7), ("acme", 9)])),
+    );
+    assert_eq!(hub.tick("q"), ["quota.login_expired"], "lost again");
+    assert!(hub.stop().success());
+}
+
 /// 0.2.4 dropped quota jobs' `hold`: the key stays accepted, `config check` warns about it once,
 /// and the hub starts without touching the file.
 #[test]

@@ -848,6 +848,35 @@ async fn host_low_alert_resolves_in_place() {
     assert!(last.1.contains("🔋 anthropic 사용량 85%"));
 }
 
+/// A login OMP dropped opens one alert post that names the provider, as a usage level does; an
+/// event the ops channel has no alert for opens none.
+#[tokio::test]
+async fn a_dropped_login_posts_one_alert() {
+    let room = Room::new("ops-login");
+    let en = Language::English;
+    let calm = || panel_with(40.0);
+    let other = event("quota.recovered", "acme#1/five", START, None);
+    room.at(START, calm(), vec![other], &[], en).await;
+    let before = room.fake.count("create");
+    let fields = r#"{"provider":"acme","since":"1m"}"#;
+    let lost = event(
+        "quota.login_expired",
+        "login:acme:7",
+        START + MIN,
+        Some(fields),
+    );
+    room.at(START + MIN, calm(), vec![lost], &[], en).await;
+    assert_eq!(room.fake.count("create"), before + 1);
+    let calls = room.fake.calls();
+    let post = calls
+        .iter()
+        .rfind(|(c, _)| c.starts_with("create"))
+        .unwrap();
+    let body: Value = serde_json::from_str(&post.1).unwrap();
+    let title = body["embeds"][0]["title"].as_str().unwrap();
+    assert!(title.contains("acme"), "{title}");
+}
+
 /// The text display of a recorded panel body that starts with `head`.
 fn part(panel: &str, head: &str) -> String {
     let body: Value = serde_json::from_str(panel).unwrap();
