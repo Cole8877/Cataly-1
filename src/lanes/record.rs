@@ -269,12 +269,6 @@ impl Record {
         if self.lost.is_some() {
             s.push_str(", lost");
         }
-        if self.awaiting_owner().is_some() {
-            s.push_str(match language {
-                crate::config::Language::Korean => ", 주인님 확인 대기",
-                crate::config::Language::English => ", awaiting the owner's confirmation",
-            });
-        }
         s
     }
 }

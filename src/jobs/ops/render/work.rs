@@ -1,4 +1,4 @@
-//! Work-session rows and their owner-only stop and confirm controls.
+//! Work-session rows and their owner-only stop controls.
 
 use serde_json::{Value, json};
 
@@ -6,7 +6,6 @@ use super::{Language, button, cut, plain, t, text_display};
 use crate::lanes::ThreadStatus;
 
 pub(crate) const STOP: &str = "ops:stop:";
-pub(crate) const CONFIRM: &str = "ops:confirm:";
 pub(crate) const LIST: &str = "ops:work:";
 const SHOWN: usize = 2;
 const PAGE: usize = 5;
@@ -17,8 +16,6 @@ pub(crate) struct Line {
     pub(crate) run: String,
     pub(crate) title: String,
     pub(crate) status: ThreadStatus,
-    /// The submission ID while its checks passed and only the owner's confirmation is pending.
-    pub(crate) confirm: Option<String>,
 }
 
 pub(crate) fn stop(key: &str, run: &str, lang: Language) -> Value {
@@ -37,24 +34,11 @@ pub(crate) fn summary(title: &str, status: ThreadStatus, lang: Language) -> Stri
     format!("{title} · {}", status.word(lang))
 }
 
-/// A session waiting only for the owner offers his confirmation in place of Stop.
 fn row(line: &Line, lang: Language) -> (String, Value) {
-    let text = plain(&summary(&line.title, line.status, lang));
-    match &line.confirm {
-        Some(id) => (
-            format!(
-                "{text} · {}",
-                t(lang, "주인님 확인 대기", "awaiting your confirmation")
-            ),
-            button(
-                t(lang, "확인", "Confirm"),
-                "✅",
-                &format!("{CONFIRM}{id}"),
-                3,
-            ),
-        ),
-        None => (text, stop(&line.key, &line.run, lang)),
-    }
+    (
+        plain(&summary(&line.title, line.status, lang)),
+        stop(&line.key, &line.run, lang),
+    )
 }
 
 pub(crate) fn rows(lines: &[Line], error: Option<&str>, lang: Language) -> Vec<(String, Value)> {
@@ -143,7 +127,6 @@ mod tests {
                 run: format!("r{i}"),
                 title: format!("session {i}"),
                 status: ThreadStatus::Working,
-                confirm: None,
             })
             .collect()
     }
@@ -166,20 +149,5 @@ mod tests {
         let nav = parts.last().unwrap()["components"].as_array().unwrap();
         let nav: Vec<&str> = nav.iter().map(emoji).collect();
         assert_eq!(nav, ["⬅️", "➡️"]);
-    }
-
-    /// A session waiting only for the owner offers Confirm, by its submission, in place of Stop.
-    #[test]
-    fn a_session_awaiting_the_owner_offers_confirm() {
-        let mut two = lines(2);
-        two[0].confirm = Some("ab".repeat(16));
-        let rows = rows(&two, None, Language::Korean);
-        assert_eq!(emoji(&rows[0].1), "✅");
-        assert_eq!(
-            rows[0].1["custom_id"],
-            format!("{CONFIRM}{}", "ab".repeat(16))
-        );
-        assert!(rows[0].0.ends_with("주인님 확인 대기"), "{}", rows[0].0);
-        assert_eq!(emoji(&rows[1].1), "⏹");
     }
 }

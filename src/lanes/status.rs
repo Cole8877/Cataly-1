@@ -61,7 +61,6 @@ impl<R: Runtime> Lanes<R> {
                 "worktrees": rec.worktrees,
                 "state": rec.state.name(),
                 "status": rec.status(language),
-                "awaiting_owner": rec.awaiting_owner().map(|(_, items)| items),
                 "outcome": rec.outcome,
                 "opened_ms": rec.opened_ms,
                 "closed_ms": rec.closed_ms,

@@ -2538,7 +2538,6 @@ pub(crate) mod tests {
             run: "r".into(),
             title: "t".into(),
             status: ThreadStatus::Done,
-            confirm: None,
         });
         assert!(!open.resting());
         let mut unread = down(LeadState::Asleep);

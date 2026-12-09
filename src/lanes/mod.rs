@@ -134,7 +134,7 @@ pub(crate) trait Threads: Send + Sync {
         files: &'a [attach::File],
     ) -> BoxFut<'a, Posted>;
     /// Shows the lane's status on its thread, read fresh: a forum post's tag; a thread elsewhere
-    /// keeps its title. Done also archives the thread.
+    /// keeps its title. A thread is never archived.
     fn status<'a>(
         &'a self,
         thread: &'a str,
@@ -2546,14 +2546,12 @@ mod tests {
                     run: running.run_id,
                     title: running.title,
                     status: ThreadStatus::Working,
-                    confirm: None,
                 },
                 Line {
                     key: waiting.key,
                     run: waiting.run_id,
                     title: waiting.title,
                     status: ThreadStatus::NeedsYou,
-                    confirm: None,
                 },
             ]
         );

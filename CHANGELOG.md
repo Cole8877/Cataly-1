@@ -120,31 +120,6 @@
   built 21,878,424 (-4.2 %). Store reads, supervised hub tasks and the part of the relay pipeline
   that does not depend on the relay are each built once, where every caller, task and relay had
   its own copy. Nothing they do changes.
-- A work session whose checks passed and that waits only for your confirmation says so: its status
-  ends with `주인님 확인 대기` (`awaiting the owner's confirmation`), `lane status` gives what you
-  confirm as `awaiting_owner`, and its line on the ops panel's work-session list comes first with
-  ✅ 확인 (Confirm) in place of Stop. The button does what the proof card's 정리 (Finish) does, and
-  only you can press it.
-- A closed work session's thread or forum post is archived again, as before 0.2.11, so finished
-  work leaves the active thread list; the post keeps its 끝남 tag and your own tags. A thread another
-  open work session still uses is not archived, and your message in an archived one opens it again
-  as Discord always does. When Cataly edits a message in an archived thread (the proof card turning
-  끝남, a closed question), it opens the thread for that edit and archives it again; a proof card
-  posted there after the close is followed by archiving it again. A thread with no work session is
-  left to Discord's own archiving after inactivity. Rolled back to 0.2.11 or 0.2.12, Cataly archives
-  nothing and leaves archived threads as they are.
-
-### Fixes
-
-- A submitted work session no longer fails Cataly's close on checks it already passed.
-  `work.close` ran every check again and counted an owner check as failing, so a work session
-  waiting for your confirmation could never be closed that way, and one whose checks passed
-  could fail later, for example a check of an open pull request once you merged it. Now the
-  recorded proof stands. While your confirmation is pending, the close says so and names the
-  proof card's button, the ops panel's or your own message. A proof that passed closes with only
-  unsent work checked again. A work session that never submitted runs its checks as before, and
-  the owner's word still overrides failing checks. A pending owner item reads `owner confirmation: …`
-  (`주인님 확인: …` on the card) instead of `owner owner confirmation: …`.
 - `cataly status work` shows how far a work session has got: its todo list (tasks done of all,
   and the one in progress) and how full its context window is, as OMP last reported them
   (`progress` in `--json` and in `work.status`; absent while OMP reports none, and for a session
@@ -153,6 +128,15 @@
 
 ### Fixes
 
+- A submitted work session no longer fails Cataly's close on checks it already passed.
+  `work.close` ran every check again and counted an owner check as failing, so a work session
+  waiting for your confirmation could never be closed that way, and one whose checks passed could
+  fail later, for example a check of an open pull request once you merged it. Now the recorded
+  proof stands: while your confirmation is pending, the close says so and names the proof card's
+  button or your own message, and a proof that passed closes with only unsent work checked again.
+  A work session that never submitted runs its checks as before, and your word still overrides
+  failing checks. A pending owner item reads `owner confirmation: …` (`주인님 확인: …` on the
+  card) instead of `owner owner confirmation: …`.
 - The bridge link is placed and looked for where OMP reads it when `PI_CONFIG_DIR` names OMP's
   profile folder: `~/<PI_CONFIG_DIR>/agent/extensions`, as OMP 19.1.1 and later resolve it. Cataly
   passed the variable on to OMP but kept the link in `~/.omp/agent/extensions`, so a hub started

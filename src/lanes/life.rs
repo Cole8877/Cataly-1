@@ -379,8 +379,8 @@ impl<R: Runtime> Lanes<R> {
             Standing::Owner(results) => {
                 return Err(format!(
                     "not closed: the checks passed and the owner's confirmation is pending ({}); \
-                     he confirms on the proof card in the work session's thread or on the ops \
-                     panel, or close on his message",
+                     he confirms on the proof card in the work session's thread, or close on his \
+                     message",
                     owner_items(results)
                 ));
             }

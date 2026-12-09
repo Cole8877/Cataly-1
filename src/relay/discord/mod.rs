@@ -162,11 +162,6 @@ impl RestError {
         self.status == Some(404) && self.code == Some(UNKNOWN_CHANNEL)
     }
 
-    /// The thread is archived: it takes an edit only after being opened again.
-    fn archived_thread(&self) -> bool {
-        self.code == Some(ARCHIVED_THREAD)
-    }
-
     /// A definite refusal of the channel itself: no access (403), unknown channel, or an archived
     /// thread the bot may not reopen.
     pub(crate) fn closed(&self) -> bool {
@@ -1087,20 +1082,15 @@ impl Rest {
             });
         }
         put(&mut body, "allowed_mentions", json!({ "parse": [] }));
-        let path = format!("/channels/{channel}/messages/{message}");
-        let edit = |body: Value| {
-            self.call_with(
+        let v = self
+            .call_with(
                 "PATCH channels/messages",
                 Method::PATCH,
-                &path,
+                &format!("/channels/{channel}/messages/{message}"),
                 Some(Body::message(body, files)),
                 Kind::Idempotent,
             )
-        };
-        let v = match edit(body.clone()).await {
-            Err(e) if e.archived_thread() => self.reopened(channel, edit(body)).await?,
-            done => done?,
-        };
+            .await?;
         let same = v
             .get("id")
             .and_then(Value::as_str)
@@ -1116,35 +1106,6 @@ impl Rest {
                 uncertain: true,
             })
         }
-    }
-
-    /// Runs `edit` in an archived thread, which Discord refuses (50083): the thread is opened for
-    /// it and archived again after, whether the edit took or not. The edit's own result is the
-    /// answer; a thread left open is logged, since the edit it allowed still stands.
-    async fn reopened<T>(
-        &self,
-        thread: Snowflake,
-        edit: impl Future<Output = Result<T, RestError>>,
-    ) -> Result<T, RestError> {
-        let path = format!("/channels/{thread}");
-        let archived = |on: bool| {
-            self.call(
-                "PATCH channels",
-                Method::PATCH,
-                &path,
-                Some(json!({ "archived": on })),
-                Kind::Idempotent,
-            )
-        };
-        archived(false).await?;
-        let edited = edit.await;
-        if let Err(e) = archived(true).await {
-            crate::log::warn(
-                "thread opened for an edit not archived again",
-                &[("thread", &thread.to_string()), ("error", &e.why)],
-            );
-        }
-        edited
     }
 
     /// Pins a message; refused without the permission to pin.

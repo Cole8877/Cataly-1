@@ -3826,8 +3826,8 @@ fn holds(file: &Value, text: &str) -> bool {
 
 /// Two lanes on one post in the work-session forum: its status is the post's tag, and the status
 /// word an earlier version put in its title comes off with the first change. The first completed
-/// close leaves the post alone for the other lane; the last one tags it done and archives it in
-/// the same edit (LANE req. 42, DESIGN C17).
+/// close leaves the tag alone for the other lane; the last one tags it done. The post is never
+/// archived (LANE req. 42, DESIGN C17).
 #[test]
 fn a_completed_lane_leaves_a_post_another_lane_uses_open() {
     let fake = FakeDiscord::start();
@@ -3849,12 +3849,7 @@ fn a_completed_lane_leaves_a_post_another_lane_uses_open() {
             &json!({ "thread": format!("discord:{THREAD}"), "cwd": work }),
         );
     }
-    let edits = |f: &FakeDiscord| -> Vec<_> {
-        f.calls("PATCH", &format!("/channels/{THREAD}"))
-            .into_iter()
-            .filter(|c| c.path == format!("/channels/{THREAD}"))
-            .collect()
-    };
+    let edits = |f: &FakeDiscord| f.calls("PATCH", &format!("/channels/{THREAD}"));
     let (working, done) = (format!("{FORUM}1"), format!("{FORUM}3"));
     // The working tag, and the old status word off the title.
     let first = fake.wait(WAIT, |f| edits(f).into_iter().next());
@@ -3877,15 +3872,13 @@ fn a_completed_lane_leaves_a_post_another_lane_uses_open() {
     // The last lane on the post ends it.
     lane(&hub, "close", &json!({ "key": "shared-b", "note": "done" })).unwrap();
     fake.wait(WAIT, |f| tagged_done(f).then_some(()));
-    let mut all = edits(&fake);
-    let last = all.pop().unwrap();
-    assert_eq!(
-        last.body,
-        json!({ "applied_tags": [done], "archived": true })
-    );
+    let last = edits(&fake).pop().unwrap();
+    assert_eq!(last.body, json!({ "applied_tags": [done] }));
     assert!(
-        all.iter().all(|c| c.body.get("archived").is_none()),
-        "archived only with the last close: {all:?}"
+        edits(&fake)
+            .iter()
+            .all(|c| c.body.get("archived").is_none()),
+        "never archived"
     );
     hub.stop();
 }
@@ -4071,7 +4064,7 @@ fn the_lead_delegates_to_a_lane_in_a_thread_and_a_split_opens_another() {
     assert!(!holds(&a["session_file"], "look at token expiry first"));
     assert!(!holds(&lead_file, "look at token expiry first"));
     // The lead closes the first lane: outside the work-session forum its thread shows no status
-    // (the ops panel does); being done, it is archived, and the other lane's thread is left alone.
+    // (the ops panel does) and stays as it is, never archived.
     let mut n = 0;
     hub.until(WAIT, || {
         n += 1;
@@ -4082,18 +4075,13 @@ fn the_lead_delegates_to_a_lane_in_a_thread_and_a_split_opens_another() {
     hub.until(WAIT, || {
         (record(&hub, "login-fix")["state"] == "closed").then_some(())
     });
-    let thread_edits = |thread: &str| -> Vec<Value> {
-        fake.calls("PATCH", &format!("/channels/{thread}"))
-            .into_iter()
-            .filter(|c| c.path == format!("/channels/{thread}"))
-            .map(|c| c.body)
-            .collect()
-    };
-    assert_eq!(thread_edits(&thread_a), [json!({ "archived": true })]);
-    assert!(
-        thread_edits(&thread_b).is_empty(),
-        "{thread_b} is left as it is"
-    );
+    for thread in [&thread_a, &thread_b] {
+        assert!(
+            fake.calls("PATCH", &format!("/channels/{thread}"))
+                .is_empty(),
+            "{thread} is left as it is"
+        );
+    }
     drop((b, lb));
     hub.stop();
 }
@@ -4280,22 +4268,11 @@ fn a_lane_from_an_owner_message_is_a_tagged_post_in_the_work_forum() {
         (fake.channel_now(&post).unwrap()["applied_tags"] == json!([format!("{FORUM}3")]))
             .then_some(())
     });
-    let mut edits: Vec<_> = fake
-        .calls("PATCH", &format!("/channels/{post}"))
-        .into_iter()
-        .filter(|c| c.path == format!("/channels/{post}"))
-        .collect();
-    let last = edits.pop().unwrap();
-    assert_eq!(
-        last.body,
-        json!({ "applied_tags": [format!("{FORUM}3")], "archived": true }),
-        "done and archived in one edit"
-    );
     assert!(
-        edits
+        fake.calls("PATCH", &format!("/channels/{post}"))
             .iter()
             .all(|c| c.body.get("archived").is_none() && c.body.get("name").is_none()),
-        "only the tag changes before: {edits:?}"
+        "only the tag changes"
     );
     drop(b);
     hub.stop();

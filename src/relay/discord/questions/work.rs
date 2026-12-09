@@ -53,18 +53,6 @@ impl<T: Runtime> Intake<T> {
                     Language::English => "This stop button is invalid.",
                 }})
             }
-        } else if let Some(id) = press.custom_id.strip_prefix(work::CONFIRM) {
-            let result = self.lanes.confirm_proof(id).await;
-            self.jobs.wake_ops_panel();
-            self.lanes.approvals.notify_one();
-            let text = match result {
-                Ok(_) => match lang {
-                    Language::Korean => "확인했습니다.".into(),
-                    Language::English => "Confirmed.".into(),
-                },
-                Err(why) => secrets::mask(&why).into_owned(),
-            };
-            json!({"content": text})
         } else if let Some(offset) = press
             .custom_id
             .strip_prefix(work::LIST)

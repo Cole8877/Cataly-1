@@ -87,11 +87,6 @@ fn command_proof_results_are_posted_in_the_threads_without_owner_actions() {
         assert_eq!(posted["components"], json!([]), "{posted}");
         assert_eq!(creates(&fake, thread, output), 1);
     }
-    // The finished session's card can land after its close; the thread ends archived anyway.
-    let archived =
-        |thread: &str| fake.channel_now(thread).unwrap()["thread_metadata"]["archived"] == true;
-    fake.wait(WAIT, |_| archived(&good).then_some(()));
-    assert!(!archived(&bad));
     assert!(hub.stop().success());
 }
 
@@ -223,29 +218,6 @@ fn a_close_keeps_the_recorded_proof_and_waits_for_the_owner() {
     assert_eq!(closed["outcome"], "completed");
     let receipt = closed["receipt"].to_string();
     assert!(receipt.contains("pass command"), "{receipt}");
-    // The close archives the thread; the card still shows the end, the thread opened for each
-    // later edit and archived again.
-    card(&fake, &thread, "제출 증명 · 끝남");
-    fake.wait(WAIT, |f| {
-        (f.channel_now(&thread)?["thread_metadata"]["archived"] == true).then_some(())
-    });
-    let edits: Vec<Value> = fake
-        .calls("PATCH", &format!("/channels/{thread}"))
-        .into_iter()
-        .filter(|c| c.path == format!("/channels/{thread}"))
-        .map(|c| c.body)
-        .collect();
-    assert!(
-        edits
-            .iter()
-            .all(|e| e.as_object().is_some_and(|o| o.len() == 1) && e["archived"].is_boolean()),
-        "{edits:?}"
-    );
-    assert_eq!(
-        edits.last(),
-        Some(&json!({ "archived": true })),
-        "{edits:?}"
-    );
     assert!(hub.stop().success());
 }
 

@@ -1307,16 +1307,8 @@ fn delete_message(s: &mut State, id: &str, mid: &str) -> Response<Full<Bytes>> {
 }
 
 /// A message edit: its content, components, embeds and attachments. The Components V2 flag can be
-/// set but never removed, and a V2 message must have its content and embeds emptied. As on
-/// Discord, a message in an archived thread takes no edit (50083).
+/// set but never removed, and a V2 message must have its content and embeds emptied.
 fn edit_message(s: &mut State, id: &str, mid: &str, body: &Value) -> Response<Full<Bytes>> {
-    if s.channels
-        .get(id)
-        .is_some_and(|c| c["thread_metadata"]["archived"] == json!(true))
-    {
-        let why = json!({ "message": "Thread is archived", "code": 50_083 });
-        return reply(400, &why);
-    }
     if let Some(m) = s
         .history
         .get_mut(id)
@@ -1494,14 +1486,6 @@ fn create(s: &mut State, id: &str, body: &Value) -> Response<Full<Bytes>> {
             .entry((id).to_string())
             .or_default()
             .push(created.clone());
-        // As on Discord, a message posted in an archived thread opens it again.
-        if let Some(c) = s
-            .channels
-            .get_mut(id)
-            .filter(|c| c["thread_metadata"]["archived"] == json!(true))
-        {
-            c["thread_metadata"]["archived"] = json!(false);
-        }
     } else if let Some(stored) = s
         .history
         .values()

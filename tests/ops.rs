@@ -500,17 +500,13 @@ fn panel_message(fake: &FakeDiscord, channel: &str) -> String {
 }
 
 fn stored_lane(hub: &TestHub) -> Value {
-    stored(hub, LANE)
-}
-
-fn stored(hub: &TestHub, key: &str) -> Value {
     let db = rusqlite::Connection::open_with_flags(
         hub.state().join("cataly.db"),
         rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
     )
     .unwrap();
     let record: String = db
-        .query_row("SELECT record FROM lanes WHERE key = ?1", [key], |row| {
+        .query_row("SELECT record FROM lanes WHERE key = ?1", [LANE], |row| {
             row.get(0)
         })
         .unwrap();
@@ -1094,71 +1090,6 @@ fn stopping_from_the_work_list_keeps_the_conversation_and_rejects_old_buttons() 
     });
     assert_private(&result);
     assert_ne!(stored_lane(&hub)["state"], "closed");
-    assert!(hub.stop().success());
-}
-
-/// A work session whose checks passed and that waits only for the owner comes first on the work
-/// list with Confirm in place of Stop; only the owner's press finishes it, as the proof card's would.
-#[test]
-fn confirming_from_the_work_list_finishes_a_session_awaiting_the_owner() {
-    let fake = FakeDiscord::start();
-    let mut hub = model_hub(&fake);
-    let panel = live_model_panel(&hub, &fake);
-    let key = "wait-lane";
-    let params = json!({
-        "op": "open", "key": key, "title": "Confirm me", "brief": "Do the work.",
-        "checks": [{"kind": "command", "argv": ["true"]}, {"kind": "owner", "text": "look at it"}]
-    });
-    hub.call("lane", params).unwrap();
-    hub.until(WAIT, || {
-        (stored(&hub, key)["state"] == "running").then_some(())
-    });
-    hub.call("lane", json!({"op": "submit", "key": key, "evidence": ""}))
-        .unwrap();
-    let id = hub.until(WAIT, || {
-        let rec = stored(&hub, key);
-        let last = rec["submissions"].as_array()?.last()?.clone();
-        (last["phase"] == "Owner").then(|| last["id"].as_str().map(str::to_owned))?
-    });
-    let status = &hub
-        .call("lane", json!({"op": "status", "key": key}))
-        .unwrap()[0];
-    assert_eq!(status["awaiting_owner"], "look at it", "{status}");
-    let confirm = format!("ops:confirm:{id}");
-    let list = callback(&fake, || fake.press(OWNER, OPS, &panel, "ops:work:0"));
-    let token = list.path.rsplit('/').nth(1).unwrap();
-    let page = fake.wait(WAIT, |f| {
-        f.original(token)
-            .filter(|v| v.to_string().contains(&confirm))
-    });
-    let button = &page["components"][0]["components"][0]["accessory"];
-    assert_eq!(button["custom_id"], confirm, "awaiting lines come first");
-    assert_eq!(button["label"], "Confirm");
-    let message = page["id"].as_str().unwrap();
-    let refused = press(&fake, OTHER, message, &confirm);
-    assert!(
-        refused["data"]["content"]
-            .as_str()
-            .unwrap()
-            .contains("Only Master")
-    );
-    assert_eq!(stored(&hub, key)["state"], "claimed");
-    let accepted = callback(&fake, || fake.press(OWNER, OPS, message, &confirm));
-    let token = accepted.path.rsplit('/').nth(1).unwrap();
-    let result = fake.wait(WAIT, |f| {
-        f.original(token).filter(|v| v["content"] == "Confirmed.")
-    });
-    assert_private(&result);
-    let closed = hub.until(WAIT, || {
-        let rec = stored(&hub, key);
-        (rec["state"] == "closed").then_some(rec)
-    });
-    assert_eq!(closed["outcome"], "completed");
-    assert_ne!(
-        stored_lane(&hub)["state"],
-        "closed",
-        "the other session stays"
-    );
     assert!(hub.stop().success());
 }
 
