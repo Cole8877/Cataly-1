@@ -13,21 +13,10 @@
 
 mod support;
 
-use std::path::PathBuf;
 use std::time::Duration;
 
 use support::TestHub;
-
-fn installed_omp() -> PathBuf {
-    if let Some(path) = std::env::var_os("CATALY_CONTRACT_OMP_PATH") {
-        return PathBuf::from(path);
-    }
-    let path = std::env::var_os("PATH").expect("PATH");
-    std::env::split_paths(&path)
-        .map(|dir| dir.join("omp"))
-        .find(|p| p.is_file())
-        .expect("omp on PATH")
-}
+use support::contract::installed_omp;
 
 /// One loopback model on a port nothing serves: OMP needs a model to start, the probe never calls it.
 const MODELS: &str = "providers:

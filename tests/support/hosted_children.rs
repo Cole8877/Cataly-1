@@ -2,10 +2,11 @@
 use serde_json::json;
 
 use crate::hosted_controls::eval_call;
-use crate::hosted_harness::{Hosted, enabled};
+use crate::hosted_harness::Hosted;
 use crate::hosted_surface::{Purpose, Surface, execution_violations};
 use crate::optional::{child_surface, main_surface};
 use crate::policy::Role;
+use crate::support::contract::enabled;
 
 #[test]
 fn nested_and_structured_children_keep_the_hosted_surface() {
