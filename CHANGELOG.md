@@ -28,6 +28,10 @@
 
 ### Changes
 
+- Cataly answers questions about itself from the reference of the version that runs: its
+  guidance tells it to read `docs/config.md` at the running version's tag instead of answering
+  from memory. A work session's proof names what it did not check, in its `evidence`, so you see
+  that on the proof card. Both are guidance only; no setting, tool input or stored field changes.
 - A quota job warns when a limit is on its way to run out before it resets. The level alerts
   say how much is used; they do not say that a weekly limit at 60 % with four days to go will not
   last. Once in a limit's window, when the average rate of the window so far uses the limit up
@@ -149,6 +153,12 @@
 
 ### Internal
 
+- The hosted contract test against the latest OMP passes on OMP 19.4.10, where the `task` tool
+  always runs its subagent in the background and answers with a spawn receipt: the structured
+  child's result is read from the completion notice that follows. 19.1.1 and 19.4.2 still answer
+  in the tool result, and the test reads it there.
+- Unit tests and the npm package test no longer fail now and then with "Text file busy" when
+  they run a script or binary they just wrote: `cp`, a child process, writes the file they run.
 - `docs/measurements.md` records the 0.2.12 baseline: the idle hub's own CPU and that of the
   programs it starts, store commits, real wake and answer latencies, the release binary by part
   and four build settings tried.
@@ -193,6 +203,11 @@
   run printed: linux-x64 21,080,984 bytes with voice and 12,384,656 without, linux-arm64
   17,190,712 and 10,636,976), and for the two macOS targets what `main` printed after it
   (darwin-arm64 16,140,688 and 9,560,992, darwin-x64 19,564,488 and 11,213,624).
+- CI's `cargo deny` job counts the packages the default and the voice release build depend on,
+  proc macros included, on each release target (88 and 256 on linux-x64 today), and fails when a
+  count differs from its line in `scripts/dependency-ceilings`. A pull request that adds a
+  dependency sets the new count and says why; one that removes some sets the lower count, so the
+  room is not filled later unnoticed.
 
 ## 0.2.12 (2026-12-08)
 
