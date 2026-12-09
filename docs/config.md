@@ -37,6 +37,8 @@ The ops panel and `cataly status [area]` show the same state. Areas are `hub` (t
 `chat`, `work`, `discord`, `telegram`, `slack`, `voice`, `jobs`, `workers`, and `stats`.
 Use `cataly status work [key] --all` to include closed sessions, and `--json` for structured data.
 `cataly health` diagnoses problems; `cataly status --install` checks the installation.
+A work session's line also shows its todo progress and how full its context window is, as OMP last
+reported them (`progress` in `--json`); `cataly status chat` shows the same for Cataly's session.
 `cataly status work <key>` shows original pending dialog IDs and short titles. Read one complete prompt
 with `cataly status work <key> --dialog <id>` (JSON, read in bounded pages), then answer with
 `cataly work answer <key> <dialog-id> '<JSON answer>'` when a question card is unavailable.
@@ -691,6 +693,16 @@ ignored output included) is kept and named in the close receipt, as is one whose
 Cataly never deletes kept files or caches by itself: disposing of them is your explicit action,
 for example removing the worktree with git once you have looked at it.
 
+When ignored files are all that keeps a worktree (a build's `target/` or `node_modules/`, say),
+the close says so and names them, and Cataly asks you. On your own message it then removes that
+worktree with those files (`work.clean`). This reaches only a work session that is closed as
+done, and only its ignored files: a worktree with an uncommitted, untracked or unpushed change,
+uncertain input, or a session that is still open or was stopped is kept as before. So is one
+that holds a Git repository of its own, and one where another work session runs, was stopped,
+or finished and kept it as its own worktree; remove those with git yourself. Look at the names
+first. Git also counts as ignored whatever a `.gitignore` written during the work covers, so a
+catch-all pattern there can make new work look like a cache.
+
 A work session's report is text with optional attachments, posted immediately. It may name who needs to
 reply (`needs: owner` or `needs: cataly`). When a turn ends without a report, the hub posts what the work session last
 said in that turn to its thread, once; home folder paths show as `~` and secret-shaped text is
@@ -934,7 +946,7 @@ lines; the panel words them, in `[hub] language`, and the event log keeps them a
 | `banner` | string | none | absolute path, or from your home folder as `~/…` | A PNG or JPEG image for the panel's banner, up to 8 MiB; 1024×341 (3:1) fits best. Unset shows the embedded artwork. |
 | `thumbnail` | string | none | absolute path, or from your home folder as `~/…` | A PNG or JPEG image for the alerts' thumbnail, up to 8 MiB; 512×512 fits best. Unset shows the embedded artwork. |
 | `alerts.pressure` | boolean | `true` | | Post when the host is low on memory or disk (`host.low`). |
-| `alerts.quota` | boolean | `true` | | Post when a provider limit reaches an alert level (`quota.level`) or OMP dropped a login (`quota.login_expired`). |
+| `alerts.quota` | boolean | `true` | | Post when a provider limit reaches an alert level (`quota.level`), is on its way to run out before its reset (`quota.pace`), or OMP dropped a login (`quota.login_expired`). |
 | `alerts.jobs` | boolean | `true` | | Post when a job routed here fails twice in a row. |
 | `alerts.backup` | boolean | `true` | | Post when a backup is refused (`backup.refused`). |
 | `alerts.github` | boolean | `true` | | Post GitHub news: `github.pr`, `github.notification`, `pr.feedback`, `pr.check_failed`, `pr.merged`. |
@@ -1229,7 +1241,15 @@ ops panel show every limit.
 
 Events: `quota.level` (`limit`, `provider`, `account`, `percent`, `window`, `reset_in`),
 `quota.recovered` (`limit`, `provider`, `account`, `percent`), `quota.login_expired` (`provider`,
-`since`).
+`since`), `quota.pace` (`limit`, `provider`, `account`, `percent`, `window`, `reset_in`,
+`runs_out_in`).
+
+`quota.pace` comes once in a limit's window when, at the average rate of the window so far, the
+limit is used up before the window resets: it says how much is used, how long until the reset
+and in how long the limit runs out. It reads a rate only once a quarter of the window has passed,
+and only for a limit that reports its window and reset time; paid extra usage is not judged. It
+is the early warning: it comes only while the limit is below every level in `levels`, whose own
+alerts tell the rest.
 
 `quota.login_expired` comes once for each login OMP dropped by itself, as `omp usage` lists it: an
 OAuth login whose refresh failed or that the provider revoked, with no working login of the same

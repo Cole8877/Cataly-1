@@ -59,6 +59,7 @@ pub(crate) enum EventKind {
     QuotaLevel,
     QuotaRecovered,
     QuotaLoginExpired,
+    QuotaPace,
     BackupRefused,
     BackupClean,
     BackupPushFailed,
@@ -292,6 +293,20 @@ const KINDS: [KindRow; 69] = [
         "quota.recovered",
         &["limit", "provider", "account", "percent"],
         "quota {provider} account {account} {limit} is back to {percent}%",
+    ),
+    (
+        EventKind::QuotaPace,
+        "quota.pace",
+        &[
+            "limit",
+            "provider",
+            "account",
+            "percent",
+            "window",
+            "reset_in",
+            "runs_out_in",
+        ],
+        "quota {provider} account {account} {limit}: {percent}% used with {reset_in} left of the {window} window; at this rate it runs out in {runs_out_in}",
     ),
     (
         EventKind::QuotaLoginExpired,
