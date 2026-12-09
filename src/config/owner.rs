@@ -47,7 +47,7 @@ pub(crate) struct WatchedRepo {
     pub(crate) authors: Vec<String>,
 }
 
-/// `kind = "pr"`: follows PRs named with `cataly pr follow` (WS-24, WS-25).
+/// `kind = "pr"`: follows PRs Cataly was asked to follow with `pr.follow` (WS-24, WS-25).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Pr {
     pub(crate) gh: String,

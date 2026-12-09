@@ -337,7 +337,7 @@ pub(crate) struct Resumed {
     /// final answer. `lead_start` then says not running, with a reason an older CLI shows.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(crate) lead_recovering: bool,
-    /// The lead is held until the owner runs `cataly lead start`; `lead_reason` says why.
+    /// The lead is held until the owner runs `cataly chat start`; `lead_reason` says why.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(crate) lead_held: bool,
     /// Lanes whose resume is still recovering, by name (filled in by the hub's update message).
@@ -393,6 +393,10 @@ pub(crate) struct Retained {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct Stats {
     pub(crate) rss_bytes: Option<u64>,
+    /// The part of `rss_bytes` that is the hub's own data rather than pages of the program file;
+    /// absent where the OS does not tell (macOS) and from a hub older than this field.
+    #[serde(default)]
+    pub(crate) anon_bytes: Option<u64>,
     /// Tokio tasks alive in the hub (a count that grows with work done would be a task leak).
     #[serde(default)]
     pub(crate) tasks: Option<u64>,
