@@ -848,6 +848,30 @@ async fn host_low_alert_resolves_in_place() {
     assert!(last.1.contains("🔋 anthropic 사용량 85%"));
 }
 
+/// A limit on its way to run out opens one alert post that says in how long.
+#[tokio::test]
+async fn a_pace_warning_posts_one_alert() {
+    let room = Room::new("ops-pace");
+    let before = room.fake.count("create");
+    let fields = r#"{"provider":"acme","percent":"60","runs_out_in":"1d2h"}"#;
+    let pace = event("quota.pace", "acme#1/week", START, Some(fields));
+    room.at(START, panel_with(40.0), vec![pace], &[], Language::English)
+        .await;
+    let calls = room.fake.calls();
+    // The alert is an embed; the panel quotes it too, in its recent lines.
+    let post = calls
+        .iter()
+        .find(|(c, t)| c.starts_with("create") && t.contains("\"embeds\""))
+        .unwrap();
+    let body: Value = serde_json::from_str(&post.1).unwrap();
+    let title = body["embeds"][0]["title"].as_str().unwrap();
+    assert!(
+        title.contains("acme") && title.contains("60%") && title.contains("1d2h"),
+        "{title}"
+    );
+    assert!(room.fake.count("create") > before);
+}
+
 /// A login OMP dropped opens one alert post that names the provider, as a usage level does; an
 /// event the ops channel has no alert for opens none.
 #[tokio::test]

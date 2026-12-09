@@ -913,7 +913,7 @@ lines; the panel words them, in `[hub] language`, and the event log keeps them a
 | `banner` | string | none | absolute path, or from your home folder as `~/…` | A PNG or JPEG image for the panel's banner, up to 8 MiB; 1024×341 (3:1) fits best. Unset shows the embedded artwork. |
 | `thumbnail` | string | none | absolute path, or from your home folder as `~/…` | A PNG or JPEG image for the alerts' thumbnail, up to 8 MiB; 512×512 fits best. Unset shows the embedded artwork. |
 | `alerts.pressure` | boolean | `true` | | Post when the host is low on memory or disk (`host.low`). |
-| `alerts.quota` | boolean | `true` | | Post when a provider limit reaches an alert level (`quota.level`) or OMP dropped a login (`quota.login_expired`). |
+| `alerts.quota` | boolean | `true` | | Post when a provider limit reaches an alert level (`quota.level`), is on its way to run out before its reset (`quota.pace`), or OMP dropped a login (`quota.login_expired`). |
 | `alerts.jobs` | boolean | `true` | | Post when a job routed here fails twice in a row. |
 | `alerts.backup` | boolean | `true` | | Post when a backup is refused (`backup.refused`). |
 | `alerts.github` | boolean | `true` | | Post GitHub news: `github.pr`, `github.notification`, `pr.feedback`, `pr.check_failed`, `pr.merged`. |
@@ -1208,7 +1208,15 @@ ops panel show every limit.
 
 Events: `quota.level` (`limit`, `provider`, `account`, `percent`, `window`, `reset_in`),
 `quota.recovered` (`limit`, `provider`, `account`, `percent`), `quota.login_expired` (`provider`,
-`since`).
+`since`), `quota.pace` (`limit`, `provider`, `account`, `percent`, `window`, `reset_in`,
+`runs_out_in`).
+
+`quota.pace` comes once in a limit's window when, at the average rate of the window so far, the
+limit is used up before the window resets: it says how much is used, how long until the reset
+and in how long the limit runs out. It reads a rate only once a quarter of the window has passed,
+and only for a limit that reports its window and reset time; paid extra usage is not judged. It
+is the early warning: it comes only while the limit is below every level in `levels`, whose own
+alerts tell the rest.
 
 `quota.login_expired` comes once for each login OMP dropped by itself, as `omp usage` lists it: an
 OAuth login whose refresh failed or that the provider revoked, with no working login of the same

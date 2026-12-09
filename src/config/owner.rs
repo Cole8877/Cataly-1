@@ -244,6 +244,7 @@ impl Owner {
                 EventKind::QuotaLevel,
                 EventKind::QuotaRecovered,
                 EventKind::QuotaLoginExpired,
+                EventKind::QuotaPace,
             ],
             Self::Backup(_) => &[
                 COMMON[0],

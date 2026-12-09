@@ -1370,6 +1370,13 @@ pub(crate) fn line(r: &Recent, lang: Language) -> String {
                 format!("🔋 {p} usage at {pc}%"),
             )
         }
+        "quota.pace" => {
+            let (p, pc, left) = (get(r, "provider"), get(r, "percent"), get(r, "runs_out_in"));
+            pick(
+                format!("🔋 {p} 사용량 {pc}%, 이 속도면 {left} 뒤 소진"),
+                format!("🔋 {p} usage at {pc}%, runs out in {left} at this rate"),
+            )
+        }
         "quota.login_expired" => {
             let p = get(r, "provider");
             pick(
