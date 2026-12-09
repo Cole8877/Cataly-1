@@ -44,6 +44,42 @@ pub(super) async fn git(
     ))
 }
 
+/// Whether a Git repository of its own lies anywhere below the checkout `dir`: a `.git` entry
+/// deeper than the checkout's own. Git lists such a repository as one folder and never looks at
+/// its commits. A search that cannot finish is an error.
+pub(super) async fn holds_repository(
+    place: &Place,
+    dir: &Path,
+    limit: Duration,
+) -> Result<bool, String> {
+    let line = [
+        "find",
+        ".",
+        "-mindepth",
+        "2",
+        "-name",
+        ".git",
+        "-print",
+        "-quit",
+    ]
+    .map(str::to_string);
+    let done = place
+        .run(&Spec {
+            argv: &line,
+            cwd: Some(dir),
+            env: &CLEAN_ENV,
+            timeout: limit,
+            kill_grace: command::KILL_GRACE,
+            output_cap: CAP,
+            output: Output::Capture,
+        })
+        .await?;
+    if done.timed_out || done.truncated || !done.success() {
+        return Err("the search for repositories below the worktree did not finish".into());
+    }
+    Ok(!done.stdout.is_empty())
+}
+
 /// Creates a worktree on a new branch; refused when the path exists (LANE req. 15b).
 pub(crate) async fn add_worktree(
     repo: &Path,

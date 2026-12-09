@@ -4811,8 +4811,65 @@ fn owner_word_cleans_a_worktree_only_ignored_files_keep() {
     assert!(!cache.exists(), "{why}");
     let rec = record(&hub, "cache-only");
     assert!(rec["receipt"].to_string().contains("ignored.txt"), "{rec}");
+    assert_eq!(rec["worktrees"], json!([]), "{rec}");
+    assert_eq!(
+        record(&hub, "mixed")["worktrees"],
+        json!([mixed]),
+        "kept ones stay"
+    );
     let history = lane(&hub, "history", &json!({"key": "cache-only"})).unwrap();
     assert!(history.to_string().contains(&words.own), "{history}");
+    hub.stop();
+}
+
+/// The owner's word does not reach a worktree whose ignored folder holds a repository of its
+/// own (its commits are on no remote), nor one a stopped session still names.
+#[test]
+fn owner_word_keeps_a_nested_repository_and_another_sessions_place() {
+    let (fake, mut hub, work) = discord_lane_hub();
+    let repo = pushed_repo(&work);
+    let (nested, shared) = (work.join("nested-tree"), work.join("shared-tree"));
+    for (key, tree) in [("nested", &nested), ("shared", &shared)] {
+        let worktree = json!({"path": tree, "branch": format!("{key}-work"), "base": "HEAD"});
+        open(&hub, key, &json!({"cwd": repo, "worktree": worktree}));
+    }
+    // `ignored.txt` is the ignored name here; as a folder it hides the repository inside it.
+    let vendored = nested.join("ignored.txt/vendored");
+    std::fs::create_dir_all(&vendored).unwrap();
+    git(&vendored, &["init", "-q"]);
+    std::fs::write(vendored.join("fix.txt"), "a fix that was never pushed").unwrap();
+    git(&vendored, &["add", "."]);
+    git(&vendored, &["commit", "-qm", "local fix"]);
+    std::fs::write(shared.join("ignored.txt"), "the reader's output").unwrap();
+    open(&hub, "reader", &json!({"cwd": shared, "look_only": true}));
+    lane(&hub, "stop", &json!({"key": "reader", "reason": "paused"})).unwrap();
+    for key in ["nested", "shared"] {
+        lane(&hub, "close", &json!({"key": key, "note": "done"})).unwrap();
+    }
+
+    let (mut bridge, meta) = lead_bridge(&hub);
+    let words = owner_says(
+        &fake,
+        &hub,
+        800_000_000_000_003_001,
+        "delete the build caches of nested and shared",
+    );
+    for (key, why_kept) in [("nested", "repository"), ("shared", "reader")] {
+        let input = json!({"op": "work.clean", "key": key, "message": words.own});
+        let (said, error) = lead_tool(&mut bridge, &meta["session"], key, input);
+        assert!(
+            !error && said.contains("kept") && said.contains(why_kept),
+            "{said}"
+        );
+    }
+    assert_eq!(
+        std::fs::read_to_string(vendored.join("fix.txt")).unwrap(),
+        "a fix that was never pushed"
+    );
+    assert_eq!(
+        std::fs::read_to_string(shared.join("ignored.txt")).unwrap(),
+        "the reader's output"
+    );
     hub.stop();
 }
 

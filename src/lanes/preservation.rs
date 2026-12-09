@@ -159,14 +159,20 @@ impl<R: Runtime> Lanes<R> {
         }
         crate::hub::owner::once(&self.env.store, owner, &format!("work.clean:{key}")).await?;
         let mut lines = Vec::with_capacity(rec.worktrees.len());
+        let mut kept = Vec::with_capacity(rec.worktrees.len());
         for path in &rec.worktrees {
             let done = self.remove(&rec, path, Authority::OwnerDiscardsIgnored);
             lines.push(match done.await {
                 Ok(gone) if gone.is_empty() => format!("worktree {path} removed"),
                 Ok(gone) => format!("worktree {path} removed with its ignored files ({gone})"),
-                Err(e) => format!("worktree {path} kept: {e}"),
+                Err(e) => {
+                    kept.push(path.clone());
+                    format!("worktree {path} kept: {e}")
+                }
             });
         }
+        // A removed path is no longer this session's: a later worktree there is someone else's.
+        rec.worktrees = kept;
         rec.receipt.extend(lines.iter().cloned());
         let note = format!("cleaned; owner {}: {}", owner.tag(), owner.text);
         self.save(&rec, Some(rev), Some(note)).await?;
@@ -211,7 +217,8 @@ impl<R: Runtime> Lanes<R> {
         {
             return Err("session lease is held or unknown".into());
         }
-        self.worktree_unused(&saved, &place, &tree).await?;
+        self.worktree_unused(&saved, &place, path, &tree, authority)
+            .await?;
         let dir = Path::new(path);
         let limit = Duration::from_secs(60);
         let (ok, status) = git::git(
@@ -227,7 +234,12 @@ impl<R: Runtime> Lanes<R> {
         )
         .await?;
         let ignored = match ignored_only(&status).filter(|_| ok) {
-            Some(ignored) if ignored.is_empty() || authority == Authority::OwnerDiscardsIgnored => {
+            Some(ignored) if ignored.is_empty() => ignored,
+            Some(ignored) if authority == Authority::OwnerDiscardsIgnored => {
+                // Its commits are on no remote of this checkout and no listing here shows them.
+                if git::holds_repository(&place, dir, limit).await? {
+                    return Err("an ignored folder holds a Git repository of its own".into());
+                }
                 ignored
             }
             Some(ignored) => return Err(format!("{ONLY_IGNORED} ({ignored})")),
@@ -247,33 +259,42 @@ impl<R: Runtime> Lanes<R> {
         if !ok || commits.trim() != "0" {
             return Err("unpushed commits exist or commit preservation is unknown".into());
         }
-        let (ok, _) = git::git(&place, dir, &["worktree", "remove", path], limit).await?;
-        if ok {
-            Ok(ignored)
-        } else {
-            Err("git worktree remove refused; retained".into())
+        match git::git(&place, dir, &["worktree", "remove", path], limit).await {
+            Ok((true, _)) => Ok(ignored),
+            Ok((false, _)) => Err("git worktree remove refused; retained".into()),
+            Err(e) if ignored.is_empty() => Err(e),
+            // Git deletes the files before its own record of the worktree, which stays whole.
+            Err(e) => Err(format!(
+                "{e}; some of its ignored files may be deleted already"
+            )),
         }
     }
 
     /// Caller holds `worktree_use` alone until removal finishes, fencing new path reservations.
+    /// A close counts open sessions only. The owner's word also yields to a closed or stopped
+    /// session that names the place: ignored files there may be its own.
     async fn worktree_unused(
         &self,
         rec: &Record,
         place: &Place,
+        path: &str,
         tree: &Path,
+        authority: Authority,
     ) -> Result<(), String> {
+        let open_only = authority == Authority::Intent;
         let rows = self
             .env
             .store
-            .read(|r| r.lanes(true))
+            .read(move |r| r.lanes(open_only))
             .await
-            .map_err(|e| format!("open work sessions unreadable: {e}"))?;
+            .map_err(|e| format!("work sessions unreadable: {e}"))?;
         for row in rows {
             if row.key == rec.key {
                 continue;
             }
             let Record {
                 key,
+                state,
                 cwd,
                 worktrees,
                 worker,
@@ -283,11 +304,22 @@ impl<R: Runtime> Lanes<R> {
             if worker != rec.worker {
                 continue;
             }
+            let closed = matches!(state, State::Closed);
             for used in std::iter::once(&cwd).chain(worktrees.iter().filter(|p| *p != &cwd)) {
-                let real = canonical_path(place, used)
-                    .await
-                    .map_err(|e| format!("work session {key} path unreadable: {e}"))?;
-                if real.starts_with(tree) {
+                let real = if closed {
+                    // Its place may be gone, and a worker is not asked about every old session:
+                    // the path as recorded counts, resolved here when it is here.
+                    let local = matches!(place, Place::Local);
+                    local
+                        .then(|| std::fs::canonicalize(used).ok())
+                        .flatten()
+                        .unwrap_or_else(|| PathBuf::from(used))
+                } else {
+                    canonical_path(place, used)
+                        .await
+                        .map_err(|e| format!("work session {key} path unreadable: {e}"))?
+                };
+                if real.starts_with(tree) || closed && Path::new(used).starts_with(path) {
                     return Err(format!("in use by work session {key}"));
                 }
             }

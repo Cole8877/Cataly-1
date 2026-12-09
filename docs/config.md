@@ -695,9 +695,11 @@ When ignored files are all that keeps a worktree (a build's `target/` or `node_m
 the close says so and names them, and Cataly asks you. On your own message it then removes that
 worktree with those files (`work.clean`). This reaches only a work session that is closed as
 done, and only its ignored files: a worktree with an uncommitted, untracked or unpushed change,
-uncertain input, or a session that is still open or was stopped is kept as before. Look at the
-names first. Git also counts as ignored whatever a `.gitignore` written during the work covers,
-so a catch-all pattern there can make new work look like a cache.
+uncertain input, or a session that is still open or was stopped is kept as before. So is one
+whose ignored folders hold a Git repository of their own, and one that another work session,
+open or closed, also names as its folder; remove those with git yourself. Look at the names
+first. Git also counts as ignored whatever a `.gitignore` written during the work covers, so a
+catch-all pattern there can make new work look like a cache.
 
 A work session's report is text with optional attachments, posted immediately. It may name who needs to
 reply (`needs: owner` or `needs: cataly`). When a turn ends without a report, the hub posts what the work session last
