@@ -28,6 +28,28 @@
 
 ### Changes
 
+- Cataly answers questions about itself from the reference of the version that runs: its
+  guidance tells it to read `docs/config.md` at the running version's tag instead of answering
+  from memory. A work session's proof names what it did not check, in its `evidence`, so you see
+  that on the proof card. Both are guidance only; no setting, tool input or stored field changes.
+- A quota job warns when a limit is on its way to run out before it resets. The level alerts
+  say how much is used; they do not say that a weekly limit at 60 % with four days to go will not
+  last. Once in a limit's window, when the average rate of the window so far uses the limit up
+  before its reset, the job sends `quota.pace` with the share used, the time to the reset and the
+  time until it runs out, and the ops channel posts it under `alerts.quota`. It comes only while
+  the limit is below every alert level (their alerts tell the rest), waits until a quarter of the
+  window has passed, needs no setting, and skips limits that do not report their window and paid
+  extra usage. A config that names the new event is one 0.2.11 and 0.2.12 refuse.
+- A closed work session's worktree that only build output keeps can be removed by asking. A
+  close has always kept a worktree with ignored files, so every session that built something
+  left its worktree behind for good, with a reason that did not say why. The close now says when
+  ignored files are all that keeps a worktree and names them, and Cataly asks you; on your own
+  message it removes the worktree with them (`work.clean`). Nothing else changes: the close
+  itself still deletes no ignored file, and uncommitted, untracked or unpushed work, uncertain
+  input, and a session that is open or was stopped keep their worktree whatever you say. So do
+  a worktree with a Git repository of its own inside and one where another work session runs,
+  was stopped, or finished and kept it. A work session's record no longer lists a worktree once
+  it is removed (`cataly status work` showed the old path).
 - A quota job says when OMP dropped a login. OMP removes an OAuth login by itself when its refresh
   fails or the provider revokes it, and until now only failing sessions showed it. `omp usage`
   already lists such logins; the job now sends `quota.login_expired` once for each (provider and
@@ -98,6 +120,11 @@
   built 21,878,424 (-4.2 %). Store reads, supervised hub tasks and the part of the relay pipeline
   that does not depend on the relay are each built once, where every caller, task and relay had
   its own copy. Nothing they do changes.
+- `cataly status work` shows how far a work session has got: its todo list (tasks done of all,
+  and the one in progress) and how full its context window is, as OMP last reported them
+  (`progress` in `--json` and in `work.status`; absent while OMP reports none, and for a session
+  in the terminal runtime). `cataly status chat` shows the same for Cataly's own session. It
+  costs no model call and no Discord post or edit, and nothing new is stored.
 
 ### Fixes
 
@@ -111,6 +138,8 @@
 
 ### Internal
 
+- Unit tests and the npm package test no longer fail now and then with "Text file busy" when
+  they run a script or binary they just wrote: `cp`, a child process, writes the file they run.
 - `docs/measurements.md` records the 0.2.12 baseline: the idle hub's own CPU and that of the
   programs it starts, store commits, real wake and answer latencies, the release binary by part
   and four build settings tried.
@@ -159,6 +188,11 @@
   service unit's allocator settings and a budget for the anonymous memory's slope
   (`CATALY_SOAK_ANON_KIB`, measured in `docs/measurements.md`); a soak over it fails the run. It
   never runs on a pull request.
+- CI's `cargo deny` job counts the packages the default and the voice release build depend on,
+  proc macros included, on each release target (88 and 256 on linux-x64 today), and fails when a
+  count differs from its line in `scripts/dependency-ceilings`. A pull request that adds a
+  dependency sets the new count and says why; one that removes some sets the lower count, so the
+  room is not filled later unnoticed.
 
 ## 0.2.12 (2026-12-08)
 

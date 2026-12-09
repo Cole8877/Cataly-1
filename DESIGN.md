@@ -784,7 +784,9 @@ the Cargo manifest at release time (IR requirement 6).
 Policy: few, well-known crates; each recorded in `docs/third-party.md` with licence and source
 (`docs/provenance.md`); `cargo deny` allows only MIT, Apache-2.0, BSD-2/3-Clause, ISC, Zlib, Unicode-3.0, CDLA-Permissive-2.0 and
 public domain (SQLite); no copyleft in the binary. Default features off; each enabled feature is justified.
-A crate stays only if writing its job in-house would be large or risky; each row says what it saves. Licences
+A crate stays only if writing its job in-house would be large or risky; each row says what it saves.
+CI holds the number of packages each build depends on (proc macros included) on each release target to a checked-in
+count (`scripts/dependency-ceilings`), changed only in the pull request that changes the dependencies, with its reason. Licences
 checked on crates.io on 2026-11-25.
 
 | Crate (core) | Licence | What it saves |
