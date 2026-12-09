@@ -178,6 +178,11 @@
   run printed: linux-x64 21,080,984 bytes with voice and 12,384,656 without, linux-arm64
   17,190,712 and 10,636,976), and for the two macOS targets what `main` printed after it
   (darwin-arm64 16,140,688 and 9,560,992, darwin-x64 19,564,488 and 11,213,624).
+- CI's `cargo deny` job counts the packages the default and the voice release build depend on,
+  proc macros included, on each release target (88 and 256 on linux-x64 today), and fails when a
+  count differs from its line in `scripts/dependency-ceilings`. A pull request that adds a
+  dependency sets the new count and says why; one that removes some sets the lower count, so the
+  room is not filled later unnoticed.
 
 ## 0.2.12 (2026-12-08)
 
