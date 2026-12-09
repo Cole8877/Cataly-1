@@ -134,6 +134,8 @@
 
 ### Internal
 
+- Unit tests and the npm package test no longer fail now and then with "Text file busy" when
+  they run a script or binary they just wrote: `cp`, a child process, writes the file they run.
 - `docs/measurements.md` records the 0.2.12 baseline: the idle hub's own CPU and that of the
   programs it starts, store commits, real wake and answer latencies, the release binary by part
   and four build settings tried.
