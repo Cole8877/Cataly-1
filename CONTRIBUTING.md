@@ -149,6 +149,26 @@ one that writes the issue has `issues: write`. The logic is `scripts/omp-follow.
 `--dry-run` prints every change instead of making it, and `cargo test --test omp_follow` runs it
 against the fake `gh`.
 
+### Weekly soak
+
+`.github/workflows/soak.yml` runs `hub_soak` (`tests/soak.rs`, 2000 iterations, release build) on
+one linux-x64 runner every Monday and on a manual dispatch, never on a pull request. The test
+always holds descriptors, threads and live tasks level (the last sample at most 8, 8 and 16 above
+the first after the warm-up); the workflow also sets `CATALY_SOAK_ANON_KIB=11000`, so anonymous
+memory may rise at most 11,000 KiB per 1000 iterations after the warm-up, about twice the
+5,368 KiB `docs/measurements.md` records. The budget holds for 2000 iterations: a short run's
+slope is higher (200 iterations gave about 12,000 KiB), since its caches are still filling. A
+soak over budget opens the issue "Soak over budget"; a build, setup or run that fails, times out or
+prints no budget line opens "Soak could not measure" instead. Either updates the one open
+tracking issue (written by the workflow and carrying its marker; an issue a person opened is never
+touched) with the run and the soak's figures, and the next passing run closes it. Only runs on the
+default branch touch the issue; a dispatch on another branch writes the job summary only. The
+logic is `scripts/soak-report.sh`; its `--dry-run` prints every change, and
+`cargo test --test soak_report` runs it against the fake `gh`. Only the job that writes the issue
+has `issues: write`.
+To run the same check by hand:
+`CATALY_SOAK_ANON_KIB=11000 cargo test --release --test soak -- --ignored --nocapture --test-threads=1 hub_soak`.
+
 ## Releasing
 
 1. Merge the release pull request (version in `Cargo.toml`, `CHANGELOG.md`, and the GitHub

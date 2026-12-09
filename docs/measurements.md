@@ -1222,6 +1222,10 @@ No change kept more memory with use: the two runs rise alike, and nothing else m
 itself is older than both (it is the allocator keeping freed memory, "Heap slope" above) and is
 larger than the 2026-11-26 run recorded there (13.2 MiB at 2000 iterations).
 
+The weekly soak workflow (`.github/workflows/soak.yml`, `CONTRIBUTING.md`) holds this slope to
+11,000 KiB per 1000 iterations (`CATALY_SOAK_ANON_KIB`): about twice the 5,368 KiB above, so the
+noise of a shared runner and the allocator's steps pass, and memory each iteration keeps does not.
+
 The idle hub's wakes, counted per thread over two minutes on the owner's hub (Cataly awake and
 idle, no work session): 6.6 a second in all, 1.0 from the stall detector's thread, 5.4 from the
 two runtime threads, 0.2 from the store's writer; 0.08 s of CPU in those two minutes, 2.4 s an

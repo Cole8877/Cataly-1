@@ -155,6 +155,11 @@
   run printed: linux-x64 21,080,984 bytes with voice and 12,384,656 without, linux-arm64
   17,190,712 and 10,636,976), and for the two macOS targets what `main` printed after it
   (darwin-arm64 16,140,688 and 9,560,992, darwin-x64 19,564,488 and 11,213,624).
+- The hub soak runs every week on one linux-x64 runner (`.github/workflows/soak.yml`) with a
+  budget: descriptors, threads and tasks level, and anonymous memory at most 11,000 KiB per 1000
+  iterations (`CATALY_SOAK_ANON_KIB`, about twice the recorded rise). A soak over budget, or one
+  that could not measure, opens or updates one tracking issue (on the default branch only); it
+  never blocks a pull request.
 
 ## 0.2.12 (2026-12-08)
 

@@ -1,0 +1,133 @@
+name: soak
+
+# The hub soak (tests/soak.rs) once a week and on dispatch, held to a budget: descriptors, threads
+# and live tasks stay level (the test always checks that), and the anonymous memory's slope after
+# the warm-up stays under CATALY_SOAK_ANON_KIB. The verdict is `pass` only when the soak printed
+# its budget line; a soak over budget is `over`; a build, setup or run that failed, timed out or
+# printed no verdict (a renamed test runs nothing) is `broken`. On the default branch,
+# scripts/soak-report.sh opens or updates the one tracking issue for `over` or `broken`, each
+# under its own title, and closes it on `pass`; a dispatch on another branch only writes the job
+# summary. Shared runners are noisy, so this never runs on a pull request and never blocks one.
+#
+# 2000 iterations, as in docs/measurements.md, so the slope compares with the recorded figures: the
+# soak took 164 s there, and the release build with a warm cache most of the job; one linux-x64
+# runner keeps it to about 15 minutes a week.
+
+on:
+  schedule:
+    - cron: "41 4 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: soak-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  soak:
+    name: hub soak (linux-x64)
+    # Not in a fork unless it sets FORK_CI to `on` (see ci.yml).
+    if: github.repository == 'vntrevx/Cataly' || vars.FORK_CI == 'on'
+    runs-on: ubuntu-latest
+    # Above the sum of the step limits below (5 + 15 + 50 + 2), so a step that hangs ends as a
+    # failed step with a verdict, not as a cancelled job without one.
+    timeout-minutes: 75
+    permissions:
+      contents: read
+    outputs:
+      verdict: ${{ steps.verdict.outputs.verdict }}
+      figures: ${{ steps.verdict.outputs.figures }}
+    env:
+      CATALY_SOAK_ITER: "2000"
+      # Twice the 5,368 KiB per 1000 iterations recorded on main (docs/measurements.md, 2026-12-09),
+      # rounded up: the two recorded runs differ by a few percent and a runner adds its own noise;
+      # memory that one more record per iteration keeps doubles the slope well before it passes.
+      CATALY_SOAK_ANON_KIB: "11000"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        timeout-minutes: 15
+        with:
+          target: linux-x64
+          bun: "false"
+      - id: soak
+        name: Soak with the budget
+        timeout-minutes: 50
+        shell: bash
+        run: |
+          set -o pipefail
+          cargo test --locked --release --test soak -- --ignored --nocapture --test-threads=1 hub_soak \
+            2>&1 | tee "$RUNNER_TEMP/soak.log"
+      # Runs whatever happened above. The verdict reads only the whole lines the soak test prints for
+      # it (`SOAK within budget: …`, `SOAK over budget: …`), never text a compiler error may quote;
+      # a skipped, failed or timed-out soak without its over-budget line is `broken`.
+      - id: verdict
+        name: Verdict
+        if: always()
+        timeout-minutes: 2
+        shell: bash
+        env:
+          OUTCOME: ${{ steps.soak.outcome }}
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/soak.log"
+          touch "$log"
+          grep -E 'SOAK hub_soak: [0-9]+ iterations in|^SOAK hub_soak: slope per 1000|^SOAK (within|over) budget: ' \
+            "$log" > "$RUNNER_TEMP/figures.txt" || true
+          within='SOAK within budget: anonymous memory -?[0-9]+\.[0-9] KiB per 1000 iterations, budget [0-9]+'
+          over='SOAK over budget: ((descriptors|threads|tasks) grew: Sample \{.*\} -> Sample \{.*\}|anonymous memory rose -?[0-9]+\.[0-9] KiB per 1000 iterations after the warm-up, over the budget of [0-9]+ KiB \(CATALY_SOAK_ANON_KIB\))'
+          if [ "$OUTCOME" = success ] && grep -qxE "$within" "$log"; then
+            verdict=pass
+          elif [ "$OUTCOME" = failure ] && grep -qxE "$over" "$log"; then
+            verdict=over
+          else
+            verdict=broken
+          fi
+          echo "verdict=$verdict" >> "$GITHUB_OUTPUT"
+          { echo 'figures<<SOAK_FIGURES_END'; cat "$RUNNER_TEMP/figures.txt"; echo 'SOAK_FIGURES_END'; } >> "$GITHUB_OUTPUT"
+          { echo "Soak verdict: **$verdict** (soak step: $OUTCOME)"; echo; echo '```'; cat "$RUNNER_TEMP/figures.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          [ "$verdict" = pass ] || { echo "::error::soak verdict: $verdict"; exit 1; }
+
+  # The only job that can write, and only issues; the default branch only. A soak job that was
+  # cancelled by hand or skipped (a fork) reports nothing. Expressions compare strings without
+  # case, so the step checks the ref exactly before anything is written.
+  report:
+    name: open, update or close the issue
+    needs: soak
+    if: >-
+      always() && contains(fromJSON('["success", "failure"]'), needs.soak.result) &&
+      (github.event_name == 'schedule' ||
+      github.ref == format('refs/heads/{0}', github.event.repository.default_branch))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Open, update or close the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERDICT: ${{ needs.soak.outputs.verdict || 'broken' }}
+          FIGURES: ${{ needs.soak.outputs.figures }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          EVENT: ${{ github.event_name }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          # A schedule always runs on the default branch; a dispatch must name it exactly.
+          if [ "$EVENT" != schedule ] && { [ -z "$DEFAULT_BRANCH" ] || [ "$GITHUB_REF" != "refs/heads/$DEFAULT_BRANCH" ]; }; then
+            echo "$GITHUB_REF is not the default branch: the issue is left as it is"
+            exit 0
+          fi
+          printf '%s\n' "$FIGURES" > "$RUNNER_TEMP/figures.txt"
+          sh scripts/soak-report.sh "$VERDICT" "$RUN" "$GITHUB_SHA" "$RUNNER_TEMP/figures.txt"
