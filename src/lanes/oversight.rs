@@ -433,7 +433,7 @@ impl<R: Runtime> Lanes<R> {
                 "goal idle",
                 &format!(
                     "session idle {} min with its goal active, no dialog open and no message \
-                     undelivered; idle since {}. Next: answer it, re-brief it with lane.send, or \
+                     undelivered; idle since {}. Next: answer it, re-brief it with work.send, or \
                      close it.",
                     (now - since) / 60_000,
                     crate::jobs::instant_text(since)

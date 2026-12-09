@@ -121,7 +121,7 @@ pub(crate) struct Watch {
     /// Why the owner's or the lead's messages wait undelivered, once the lead heard it.
     #[serde(default)]
     pub(crate) held_back: Option<String>,
-    /// The stretch the session has sat settled idle with its goal active (WS req. 18a).
+    /// The stretch the session has sat settled idle with its goal active.
     #[serde(default)]
     pub(crate) goal_idle: Option<GoalIdle>,
 }
