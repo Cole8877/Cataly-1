@@ -108,6 +108,11 @@
   built 21,878,424 (-4.2 %). Store reads, supervised hub tasks and the part of the relay pipeline
   that does not depend on the relay are each built once, where every caller, task and relay had
   its own copy. Nothing they do changes.
+- `cataly status work` shows how far a work session has got: its todo list (tasks done of all,
+  and the one in progress) and how full its context window is, as OMP last reported them
+  (`progress` in `--json` and in `work.status`; absent while OMP reports none, and for a session
+  in the terminal runtime). `cataly status chat` shows the same for Cataly's own session. It
+  costs no model call and no Discord post or edit, and nothing new is stored.
 
 ### Fixes
 
